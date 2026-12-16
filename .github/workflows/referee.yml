@@ -1,0 +1,51 @@
+name: Referee
+
+# Judges every change in the pinned environment of docker/referee.Dockerfile.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: referee-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ratchet:
+    name: Promises did not get weaker
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      # A maintainer adds the spec-approved label after reading the change to the judges.
+      - name: Compare with the target branch
+        env:
+          BASE: origin/${{ github.base_ref }}
+          APPROVED: ${{ contains(github.event.pull_request.labels.*.name, 'spec-approved') && '--approved' || '' }}
+        run: python scripts/spec_ratchet.py "$BASE" $APPROVED
+
+  judge:
+    name: Tests and proof
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - name: Run the test suite
+        run: scripts/referee.sh
+      - name: Write the proof page
+        if: always()
+        run: scripts/referee.sh python scripts/spec_proof.py --out /out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: proof
+          path: referee-out/
