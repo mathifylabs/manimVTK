@@ -327,6 +327,7 @@ class ManimConfig(MutableMapping):
         # VTK-specific options
         "vtk_export",
         "vtk_time_series",
+        "vtk_outlines",
         "vtk_dir",
     }
 
@@ -780,6 +781,7 @@ class ManimConfig(MutableMapping):
             # VTK-specific options
             "vtk_export",
             "vtk_time_series",
+            "vtk_outlines",
         ]:
             if hasattr(args, key):
                 attr = getattr(args, key)
@@ -1512,6 +1514,19 @@ class ManimConfig(MutableMapping):
     @vtk_time_series.setter
     def vtk_time_series(self, value: bool) -> None:
         self._set_boolean("vtk_time_series", value)
+
+    @property
+    def vtk_outlines(self) -> str:
+        """How VTK files show the outlines of shapes (--vtk-outlines).
+
+        ``"lines"`` writes lines, with their thickness attached as ``LineWidth`` data.
+        ``"tubes"`` writes solid tubes that are as thick as the outline in Manim.
+        """
+        return self._d["vtk_outlines"] or "lines"
+
+    @vtk_outlines.setter
+    def vtk_outlines(self, value: str) -> None:
+        self._set_from_list("vtk_outlines", value, ["lines", "tubes"])
 
     @property
     def vtk_dir(self) -> str:

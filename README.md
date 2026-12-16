@@ -139,6 +139,7 @@ Load the `.pvd` file in ParaView to scrub through animations using its native ti
 | `--renderer vtk`    | Use VTK renderer                     |
 | `--vtk-export`      | Export final scene to VTK format     |
 | `--vtk-time-series` | Export all frames as VTK time series |
+| `--vtk-outlines`    | Export outlines as `lines` or `tubes` |
 
 ## 💡 Use Cases
 

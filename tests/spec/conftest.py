@@ -10,6 +10,7 @@ import tomllib
 from hypothesis import HealthCheck, settings
 
 import manimvtk.vtk.vtk_exporter as exporter_module
+from manimvtk import tempconfig
 from manimvtk.vtk import vtk_mobject_adapter
 
 from . import reference, sabotage
@@ -95,4 +96,10 @@ def _choose_exporter(request, monkeypatch):
 @pytest.fixture
 def export(tmp_path):
     """Export a mobject the way users do. Returns the path of the file."""
-    return exporter_module.VTKExporter(tmp_path, "spec").export_mobject
+    exporter = exporter_module.VTKExporter(tmp_path, "spec")
+
+    def run(mobject, name=None, outlines=None):
+        with tempconfig({"vtk_outlines": outlines} if outlines else {}):
+            return exporter.export_mobject(mobject, name)
+
+    return run

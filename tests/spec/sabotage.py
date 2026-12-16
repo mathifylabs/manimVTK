@@ -56,6 +56,30 @@ def _edit_colors(change):
     return corrupt
 
 
+def _edit_lines(edit):
+    def corrupt(polydata):
+        result = _copy(polydata)
+        cells = (polydata.GetCell(i) for i in range(polydata.GetNumberOfCells()))
+        ids = [
+            [cell.GetPointId(k) for k in range(cell.GetNumberOfPoints())]
+            for cell in cells
+            if cell.GetCellDimension() == 1
+        ]
+        lines = vtk.vtkCellArray()
+        for line in edit(ids):
+            lines.InsertNextCell(len(line), line)
+        result.SetLines(lines)
+        return result
+
+    return corrupt
+
+
+def _no_thickness(polydata):
+    result = _copy(polydata)
+    result.GetPointData().RemoveArray("LineWidth")
+    return result
+
+
 EXPORT = {
     "all points at the origin": _move_points(lambda x, y, z: (0, 0, 0)),
     "everything ten times too big": _move_points(
@@ -74,6 +98,10 @@ EXPORT = {
     "everything white": _edit_colors(lambda r, g, b, a: (255, 255, 255, a)),
     "invisible": _edit_colors(lambda r, g, b, a: (r, g, b, 0)),
     "always solid": _edit_colors(lambda r, g, b, a: (r, g, b, 255)),
+    "no outlines": _edit_lines(lambda lines: []),
+    "one line missing": _edit_lines(lambda lines: lines[:-1]),
+    "all lines joined": _edit_lines(lambda lines: [sum(lines, [])] if lines else []),
+    "outline thickness lost": _no_thickness,
 }
 
 DATA = {

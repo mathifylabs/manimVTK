@@ -24,6 +24,7 @@ class Mesh:
     triangles: np.ndarray  # (T, 3) indices into points
     colors: np.ndarray | None  # (T, 4) colour of each triangle, 0-255
     point_data: dict[str, np.ndarray]
+    point_colors: np.ndarray | None = None  # (P, 4) colour at each point, 0-255
 
     @property
     def corners(self) -> np.ndarray:
@@ -53,19 +54,59 @@ def read_mesh(path: Path) -> Mesh:
     if data.GetNumberOfPolys():
         triangles = vtk_to_numpy(data.GetPolys().GetConnectivityArray()).reshape(-1, 3)
 
-    colors = None
+    colors = point_colors = None
     if data.GetCellData().GetScalars() is not None:
         colors = vtk_to_numpy(data.GetCellData().GetScalars()).astype(float)
     elif data.GetPointData().GetScalars() is not None and len(triangles):
-        per_point = vtk_to_numpy(data.GetPointData().GetScalars()).astype(float)
-        colors = per_point[triangles].mean(axis=1)
+        point_colors = vtk_to_numpy(data.GetPointData().GetScalars()).astype(float)
+        colors = point_colors[triangles].mean(axis=1)
 
     arrays = data.GetPointData()
     point_data = {
         arrays.GetArrayName(i): vtk_to_numpy(arrays.GetArray(i))
         for i in range(arrays.GetNumberOfArrays())
     }
-    return Mesh(points, triangles, colors, point_data)
+    return Mesh(points, triangles, colors, point_data, point_colors)
+
+
+@dataclass
+class Line:
+    """One exported polyline."""
+
+    points: np.ndarray  # (N, 3)
+    colors: np.ndarray  # (N, 4), 0-255
+    widths: np.ndarray | None  # (N,) thickness in scene units, if the file has it
+
+    @property
+    def length(self) -> float:
+        return float(np.linalg.norm(np.diff(self.points, axis=0), axis=1).sum())
+
+
+def read_lines(path: Path) -> list[Line]:
+    data = read_polydata(path)
+    if not data.GetNumberOfLines():
+        return []
+    points = vtk_to_numpy(data.GetPoints().GetData()).astype(float)
+    colors = vtk_to_numpy(data.GetPointData().GetScalars()).astype(float)
+    widths = data.GetPointData().GetArray("LineWidth")
+    widths = None if widths is None else vtk_to_numpy(widths)
+    cells = data.GetLines()
+    starts = vtk_to_numpy(cells.GetOffsetsArray())
+    ids = vtk_to_numpy(cells.GetConnectivityArray())
+    return [
+        Line(points[k], colors[k], None if widths is None else widths[k])
+        for k in (ids[a:b] for a, b in zip(starts, starts[1:]))
+    ]
+
+
+def color_at(mesh: Mesh, spot: np.ndarray) -> np.ndarray:
+    """The colour that a viewer blends at a spot, looking down the z axis."""
+    found = triangles_at(mesh, spot)
+    assert len(found) == 1, f"{len(found)} faces at {spot}, not 1"
+    corners = mesh.triangles[found[0]]
+    system = np.vstack([mesh.points[corners][:, :2].T, np.ones(3)])
+    weights = np.linalg.solve(system, [spot[0], spot[1], 1])
+    return weights @ mesh.point_colors[corners]
 
 
 def area(mesh: Mesh) -> float:
@@ -116,17 +157,58 @@ def edge_use(mesh: Mesh, tolerance: float = 1e-4) -> tuple[Counter, int]:
     return edges, sum(seen.values()) - len(seen)
 
 
-def picture(path: Path, width: int, height: int, frame_height: float) -> np.ndarray:
-    """Photograph an exported file head-on, without lighting. Returns RGB pixels."""
-    mapper = vtk.vtkPolyDataMapper()
-    mapper.SetInputData(read_polydata(path))
-    actor = vtk.vtkActor()
-    actor.SetMapper(mapper)
-    actor.GetProperty().LightingOff()
+def _thick_lines(data):
+    """The lines of a file, as thick as its LineWidth data says."""
+    only_lines = vtk.vtkPolyData()
+    only_lines.SetPoints(data.GetPoints())
+    only_lines.SetLines(data.GetLines())
+    only_lines.GetPointData().ShallowCopy(data.GetPointData())
+    radii = vtk.vtkFloatArray()
+    radii.SetName("Radius")
+    widths = data.GetPointData().GetArray("LineWidth")
+    for i in range(widths.GetNumberOfTuples()):
+        radii.InsertNextValue(widths.GetValue(i) / 2)
+    only_lines.GetPointData().AddArray(radii)
+    tubes = vtk.vtkTubeFilter()
+    tubes.SetInputData(only_lines)
+    tubes.SetInputArrayToProcess(0, 0, 0, vtk.vtkDataObject.POINT, "Radius")
+    tubes.SetVaryRadiusToVaryRadiusByAbsoluteScalar()
+    tubes.SetNumberOfSides(12)
+    tubes.CappingOn()
+    tubes.Update()
+    return tubes.GetOutput()
+
+
+def picture(
+    path: Path, width: int, height: int, frame_height: float, thick: bool = False
+) -> np.ndarray:
+    """Photograph an exported file head-on, without lighting. Returns RGB pixels.
+
+    With ``thick``, lines are drawn with the thickness stored in the file. Most viewers
+    ignore it and draw every line one pixel wide.
+    """
+    data = read_polydata(path)
+    shown = [data]
+    if (
+        thick
+        and data.GetNumberOfLines()
+        and data.GetPointData().GetArray("LineWidth") is not None
+    ):
+        shown.append(_thick_lines(data))
 
     renderer = vtk.vtkRenderer()
     renderer.SetBackground(0, 0, 0)
-    renderer.AddActor(actor)
+    for part in shown:
+        mapper = vtk.vtkPolyDataMapper()
+        mapper.SetInputData(part)
+        mapper.SetScalarModeToUsePointFieldData()
+        mapper.SelectColorArray("Colors")
+        actor = vtk.vtkActor()
+        actor.SetMapper(mapper)
+        actor.GetProperty().LightingOff()
+        # One pixel wide in the final picture, which is four times smaller.
+        actor.GetProperty().SetLineWidth(4)
+        renderer.AddActor(actor)
     camera = renderer.GetActiveCamera()
     camera.ParallelProjectionOn()
     camera.SetPosition(0, 0, 100)
@@ -138,7 +220,8 @@ def picture(path: Path, width: int, height: int, frame_height: float) -> np.ndar
     window = vtk.vtkRenderWindow()
     window.SetOffScreenRendering(1)
     window.SetMultiSamples(0)
-    window.SetSize(width, height)
+    # Draw four times too large and average, for soft edges like Manim's.
+    window.SetSize(4 * width, 4 * height)
     window.AddRenderer(renderer)
     window.Render()
     grab = vtk.vtkWindowToImageFilter()
@@ -146,7 +229,8 @@ def picture(path: Path, width: int, height: int, frame_height: float) -> np.ndar
     grab.ReadFrontBufferOff()
     grab.Update()
     pixels = vtk_to_numpy(grab.GetOutput().GetPointData().GetScalars())
-    return pixels.reshape(height, width, -1)[::-1, :, :3].copy()
+    large = pixels.reshape(height, 4, width, 4, -1)[::-1, ::-1, :, :, :3]
+    return large.mean(axis=(1, 3)).round().astype(np.uint8)
 
 
 def overlap(first: np.ndarray, second: np.ndarray) -> float:
@@ -154,3 +238,11 @@ def overlap(first: np.ndarray, second: np.ndarray) -> float:
     a, b = first.max(axis=2) > 40, second.max(axis=2) > 40
     union = (a | b).sum()
     return float((a & b).sum() / union) if union else 0.0
+
+
+def color_difference(first: np.ndarray, second: np.ndarray) -> float:
+    """Average colour difference, 0 to 255, where both pictures show something."""
+    both = (first.max(axis=2) > 40) & (second.max(axis=2) > 40)
+    if not both.any():
+        return 255.0
+    return float(np.abs(first[both].astype(float) - second[both]).mean())

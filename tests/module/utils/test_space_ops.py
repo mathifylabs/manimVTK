@@ -121,3 +121,9 @@ def test_polar_coords():
     np.testing.assert_array_equal(
         np.round(spherical_to_cartesian(b), 4), np.array([0, 2, 0])
     )
+
+
+@pytest.mark.filterwarnings("error::DeprecationWarning")
+def test_shoelace_uses_no_removed_numpy_function():
+    square = np.array([[0, 0], [2, 0], [2, 2], [0, 2], [0, 0]])
+    assert abs(shoelace(square)) == 4

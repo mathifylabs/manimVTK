@@ -1,7 +1,8 @@
-"""A simple, slow exporter for surfaces that keeps every promise.
+"""A simple, slow exporter that keeps every promise.
 
 It exists to test the checks: each one has to pass here. A check that fails on the real
-exporter but passes here has found a fault in the exporter, not in the check.
+exporter but passes here has found a fault in the exporter, not in the check. It must not
+share its methods with the real exporter.
 """
 
 from __future__ import annotations
@@ -9,39 +10,209 @@ from __future__ import annotations
 import numpy as np
 import vtk
 
+from manimvtk import Surface, config
 
-def _faces(mobject):
-    return [face for face in mobject.get_family() if len(face.points) >= 4]
+THICKNESS = 0.01  # Scene units per unit of stroke width.
 
 
-def _corners(face):
-    if hasattr(face, "u_index"):
-        # A patch is an outline of four sides; each side starts at a corner.
-        return face.points[::4]
-    # An end cap is a circle.
-    return [face.point_from_proportion(t) for t in np.linspace(0, 1, 80)[:-1]]
+class Sheet:
+    """Collects coloured faces and lines."""
+
+    def __init__(self):
+        self.points = vtk.vtkPoints()
+        self.faces = vtk.vtkCellArray()
+        self.lines = vtk.vtkCellArray()
+        self.colors = vtk.vtkUnsignedCharArray()
+        self.colors.SetNumberOfComponents(4)
+        self.colors.SetName("Colors")
+        self.widths = vtk.vtkFloatArray()
+        self.widths.SetName("LineWidth")
+
+    def _add(self, cells, corners, colors, width=0.0):
+        first = self.points.GetNumberOfPoints()
+        for corner, color in zip(corners, colors):
+            self.points.InsertNextPoint(*map(float, corner))
+            self.colors.InsertNextTuple4(*(round(255 * float(c)) for c in color))
+            self.widths.InsertNextValue(width)
+        cells.InsertNextCell(len(corners), range(first, first + len(corners)))
+
+    def face(self, corners, colors):
+        for i in range(1, len(corners) - 1):
+            pick = [0, i, i + 1]
+            self._add(self.faces, [corners[k] for k in pick], [colors[k] for k in pick])
+
+    def line(self, points, colors, width):
+        self._add(self.lines, points, colors, width)
+
+    def polydata(self):
+        result = vtk.vtkPolyData()
+        result.SetPoints(self.points)
+        result.SetPolys(self.faces)
+        result.SetLines(self.lines)
+        result.GetPointData().SetScalars(self.colors)
+        result.GetPointData().AddArray(self.widths)
+        return result
+
+
+def add_surface(sheet, surface):
+    for face in surface.get_family():
+        if len(face.points) < 4:
+            continue
+        if hasattr(face, "u_index"):
+            corners = face.points[::4]  # Four sides; each starts at a corner.
+        else:  # An end cap is a circle.
+            corners = [
+                face.point_from_proportion(t) for t in np.linspace(0, 1, 80)[:-1]
+            ]
+        color = [*face.get_fill_color().to_rgb(), face.get_fill_opacity()]
+        sheet.face(corners, [color] * len(corners))
+
+
+def trace(subpath):
+    """Densely sampled points along one subpath."""
+    t = np.linspace(0, 1, 13)[:, None]
+    pieces = [subpath[:1]]
+    for a, b, c, d in subpath.reshape(-1, 4, 3):
+        u = 1 - t[1:]
+        pieces.append(
+            u**3 * a + 3 * u**2 * t[1:] * b + 3 * u * t[1:] ** 2 * c + t[1:] ** 3 * d
+        )
+    return np.concatenate(pieces)
+
+
+def painter(mobject, rgbas):
+    """A function from points to colours, following Manim's linear gradients."""
+    start, end = mobject.get_gradient_start_and_end_points()
+    axis = np.asarray(end) - start
+    stops = np.linspace(0, 1, len(rgbas))
+
+    def position(points):
+        size = axis @ axis
+        return (
+            (np.asarray(points) - start) @ axis / size
+            if size
+            else np.zeros(len(points))
+        )
+
+    def paint(points):
+        at = position(points)
+        return np.stack([np.interp(at, stops, channel) for channel in rgbas.T], axis=1)
+
+    return paint, position, stops
+
+
+def add_fill(sheet, mobject):
+    """Cut the shape into slabs across the gradient and fill what has winding."""
+    paint, position, stops = painter(mobject, mobject.get_fill_rgbas())
+    loops = [trace(path) for path in mobject.get_subpaths()]
+    everything = np.concatenate(loops)
+    middle = everything.mean(axis=0)
+    _, _, axes = np.linalg.svd(everything - middle, full_matrices=False)
+    start, end = mobject.get_gradient_start_and_end_points()
+    along = (np.asarray(end) - start) @ axes[:2].T @ axes[:2]
+    y_axis = along / np.linalg.norm(along) if np.linalg.norm(along) > 1e-9 else axes[0]
+    x_axis = np.cross(y_axis, axes[2])
+    flat = [np.stack([(p - middle) @ x_axis, (p - middle) @ y_axis], 1) for p in loops]
+
+    a = np.concatenate(flat)
+    b = np.concatenate([np.roll(loop, -1, axis=0) for loop in flat])
+    keep = np.abs(a[:, 1] - b[:, 1]) > 1e-9
+    a, b = a[keep], b[keep]
+    slope = (b[:, 0] - a[:, 0]) / (b[:, 1] - a[:, 1])
+
+    levels = [a[:, 1], b[:, 1]]
+    # Where two edges cross.
+    offset = a[:, 0] - slope * a[:, 1]
+    with np.errstate(divide="ignore", invalid="ignore"):
+        y = (offset[None] - offset[:, None]) / (slope[:, None] - slope[None])
+    low, high = np.minimum(a[:, 1], b[:, 1]), np.maximum(a[:, 1], b[:, 1])
+    inside = (y > np.maximum(low[:, None], low[None])) & (
+        y < np.minimum(high[:, None], high[None])
+    )
+    levels.append(y[inside])
+    # Where the gradient changes colour.
+    if len(stops) > 2:
+        ends = position([middle, middle + y_axis])
+        levels.append((stops - ends[0]) / (ends[1] - ends[0]))
+    levels = np.unique(np.concatenate(levels).round(9))
+
+    for bottom, top in zip(levels, levels[1:]):
+        half = (bottom + top) / 2
+        active = np.flatnonzero((low < half) & (high > half))
+        active = active[np.argsort(offset[active] + slope[active] * half)]
+        winding = 0
+        for left, right in zip(active, active[1:]):
+            winding += 1 if b[left, 1] > a[left, 1] else -1
+            if winding:
+                corners = [
+                    middle + (offset[e] + slope[e] * level) * x_axis + level * y_axis
+                    for e, level in (
+                        (left, bottom),
+                        (right, bottom),
+                        (right, top),
+                        (left, top),
+                    )
+                ]
+                sheet.face(corners, paint(corners))
+
+
+def add_outline(sheet, mobject, background):
+    width = mobject.get_stroke_width(background) * THICKNESS
+    rgbas = mobject.get_stroke_rgbas(background)
+    if width <= 0 or rgbas[:, 3].max() <= 0:
+        return
+    paint, *_ = painter(mobject, rgbas)
+    for path in mobject.get_subpaths():
+        points = trace(path)
+        if config.vtk_outlines == "lines":
+            sheet.line(points, paint(points), width)
+            continue
+        # A pipe between every two points and a round bead on every joint.
+        closed = np.linalg.norm(points[0] - points[-1]) < 1e-6
+        joints = points if closed else points[1:-1]
+        for point, color in zip(joints, paint(joints)):
+            bead = vtk.vtkSphereSource()
+            bead.SetCenter(point)
+            bead.SetRadius(width / 2)
+            bead.SetThetaResolution(10)
+            bead.SetPhiResolution(10)
+            add_solid(sheet, bead, color)
+        for start, end in zip(points, points[1:]):
+            segment = vtk.vtkLineSource()
+            segment.SetPoint1(start)
+            segment.SetPoint2(end)
+            pipe = vtk.vtkTubeFilter()
+            pipe.SetInputConnection(segment.GetOutputPort())
+            pipe.SetRadius(width / 2)
+            pipe.SetNumberOfSides(10)
+            add_solid(sheet, pipe, paint([start])[0])
+
+
+def add_solid(sheet, source, color):
+    triangles = vtk.vtkTriangleFilter()
+    triangles.SetInputConnection(source.GetOutputPort())
+    triangles.Update()
+    solid = triangles.GetOutput()
+    for i in range(solid.GetNumberOfCells()):
+        cell = solid.GetCell(i)
+        corners = [solid.GetPoint(cell.GetPointId(k)) for k in range(3)]
+        sheet.face(corners, [color] * 3)
 
 
 def reference_polydata(mobject):
-    points = vtk.vtkPoints()
-    triangles = vtk.vtkCellArray()
-    colors = vtk.vtkUnsignedCharArray()
-    colors.SetNumberOfComponents(4)
-    colors.SetName("Colors")
+    sheet = Sheet()
 
-    for face in _faces(mobject):
-        start = points.GetNumberOfPoints()
-        corners = _corners(face)
-        red, green, blue = face.get_fill_color().to_rgb()
-        rgba = [round(255 * c) for c in (red, green, blue, face.get_fill_opacity())]
-        for corner in corners:
-            points.InsertNextPoint(*map(float, corner))
-            colors.InsertNextTuple4(*rgba)
-        for i in range(1, len(corners) - 1):
-            triangles.InsertNextCell(3, [start, start + i, start + i + 1])
+    def visit(part):
+        if isinstance(part, Surface):
+            add_surface(sheet, part)
+            return
+        if len(part.points) >= 4:
+            add_outline(sheet, part, background=True)
+            if part.get_fill_rgbas()[:, 3].max() > 0:
+                add_fill(sheet, part)
+            add_outline(sheet, part, background=False)
+        for child in part.submobjects:
+            visit(child)
 
-    polydata = vtk.vtkPolyData()
-    polydata.SetPoints(points)
-    polydata.SetPolys(triangles)
-    polydata.GetPointData().SetScalars(colors)
-    return polydata
+    visit(mobject)
+    return sheet.polydata()

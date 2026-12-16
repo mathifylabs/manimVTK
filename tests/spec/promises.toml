@@ -41,9 +41,53 @@ title = "Looks like Manim"
 promise = "A picture of the exported file matches the picture Manim draws."
 known_broken = []
 
+[FLAT-1]
+title = "Smooth curves"
+promise = "Curved shapes are exported as smooth curves: a circle is a circle."
+known_broken = []
+
+[FLAT-2]
+title = "Holes stay open"
+promise = "Holes in rings, letters and other shapes stay open, and everything else is filled once."
+known_broken = []
+
+[FLAT-3]
+title = "Nothing is left out"
+promise = "Every visible part of a shape is exported, such as the tip of an arrow."
+known_broken = []
+
+[FLAT-4]
+title = "Pieces stay separate"
+promise = "Separate pieces of a shape are never joined."
+known_broken = []
+
+[FLAT-5]
+title = "Keeps its outline"
+promise = "A shape keeps its outline, in its own colour. Outlines are lines with their thickness attached, or solid tubes on request."
+known_broken = []
+
+[FLAT-6]
+title = "Keeps colours, gradients and transparency"
+promise = "Every spot of a flat shape is exported in the colour and opacity it has in Manim."
+known_broken = []
+
+[FLAT-7]
+title = "Moves and groups exactly"
+promise = "Moving, rotating, scaling or grouping a flat shape does exactly the same to its export."
+known_broken = []
+
+[FLAT-8]
+title = "Looks like Manim"
+promise = "With its outline thickness applied, the exported file matches the picture Manim draws."
+known_broken = []
+
 # Corruptions that the checks must notice. This list may only get longer.
 [sabotage]
 must_catch = [
+    "all lines joined",
+    "outline thickness lost",
+    "no outlines",
+    "one line missing",
     "one face missing",
     "one face doubled",
     "invisible",

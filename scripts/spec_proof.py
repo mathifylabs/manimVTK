@@ -74,8 +74,9 @@ def measure_sabotage(clean: dict[str, list[dict]]) -> dict[str, dict[str, bool]]
 def take_pictures() -> dict[str, dict[str, str]]:
     from PIL import Image
 
+    from manimvtk import tempconfig
     from manimvtk.vtk.vtk_exporter import VTKExporter
-    from tests.spec.test_surfaces import PICTURES, both_pictures
+    from tests.spec.pictures import SHAPES, SURFACES, photograph
 
     def encode(pixels):
         buffer = io.BytesIO()
@@ -84,10 +85,19 @@ def take_pictures() -> dict[str, dict[str, str]]:
 
     pictures = {}
     with tempfile.TemporaryDirectory() as folder:
-        export = VTKExporter(folder, "proof").export_mobject
-        for name in PICTURES:
-            drawn, exported = both_pictures(export, name)
-            pictures[name] = {"manim": encode(drawn), "export": encode(exported)}
+        exporter = VTKExporter(folder, "proof")
+
+        def export(mobject, name, outlines):
+            with tempconfig({"vtk_outlines": outlines}):
+                return exporter.export_mobject(mobject, name)
+
+        for name, make in {**SHAPES, **SURFACES}.items():
+            # Most viewers draw every line one pixel wide, so show the lines that way.
+            drawn, lines = photograph(export, make, "lines", thick=False)
+            pictures[name] = {"manim": encode(drawn), "export": encode(lines)}
+            if name in SHAPES:
+                _, tubes = photograph(export, make, "tubes")
+                pictures[name]["tubes"] = encode(tubes)
     return pictures
 
 
@@ -101,7 +111,7 @@ td,th{padding:.5rem .6rem;border-bottom:1px solid var(--line);text-align:left;
 vertical-align:top}
 .good{color:var(--good);font-weight:600}.bad{color:var(--bad);font-weight:600}
 small{opacity:.75;display:block}.row{display:flex;gap:1rem;flex-wrap:wrap}
-figure{margin:0;flex:1 1 16rem}img{width:100%;border-radius:6px;display:block}
+figure{margin:0;flex:1 1 13rem}img{width:100%;border-radius:6px;display:block}
 .scroll{overflow-x:auto}
 """
 
@@ -149,12 +159,17 @@ def page(now: dict, before: dict | None) -> str:
             f"{html.escape(promise['promise'])}</small></td>{cells}</tr>"
         )
     parts.append("</table></div><h2>Pictures</h2>")
-    parts.append("<p>The exported file should look like what Manim draws.</p>")
+    parts.append(
+        "<p>The exported file should look like what Manim draws. "
+        "Most viewers draw lines one pixel wide, whatever their thickness.</p>"
+    )
     for name, pair in now["pictures"].items():
         shots = [("Manim", pair["manim"])]
         if before and name in before["pictures"]:
             shots.append(("Export before", before["pictures"][name]["export"]))
         shots.append(("Export now" if before else "Export", pair["export"]))
+        if "tubes" in pair:
+            shots.append(("Export now, outlines as tubes", pair["tubes"]))
         parts.append(f'<h3>{html.escape(name.capitalize())}</h3><div class="row">')
         parts += [
             f'<figure><img alt="{label}: {html.escape(name)}" '
