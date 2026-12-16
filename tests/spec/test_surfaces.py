@@ -8,11 +8,11 @@ import vtk
 from hypothesis import example, given
 from hypothesis import strategies as st
 
-from manimvtk import PI, Cone, Cylinder, Sphere, Surface, Torus, VGroup, tempconfig
-from manimvtk.camera.three_d_camera import ThreeDCamera
+from manimvtk import PI, Cone, Cylinder, Sphere, Surface, Torus, VGroup
 from manimvtk.vtk import vtk_mobject_adapter
 
 from . import oracles
+from .pictures import SURFACES, photograph
 from .strategies import Sheet, colors, flat_sheets, number, sheets
 
 SIMPLE = Sheet((0.0, 1.0), (0.0, 1.0), (1, 1))
@@ -219,55 +219,9 @@ def test_grouping_does_not_change_the_export(export, sheet):
 # SURF-8: looks like Manim
 
 
-def manim_picture(mobject) -> np.ndarray:
-    """Draw a mobject head-on with Manim's original renderer, without shading."""
-    camera = ThreeDCamera(
-        phi=0, theta=-PI / 2, focal_distance=1e6, should_apply_shading=False
-    )
-    camera.capture_mobjects([mobject])
-    return camera.pixel_array[:, :, :3].copy()
-
-
-PICTURES = {
-    "wavy flag": lambda: Surface(
-        lambda u, v: np.array([u, v + 0.4 * np.sin(2 * u), 0]),
-        u_range=[-3, 3],
-        v_range=[-1, 1],
-        resolution=(16, 8),
-        stroke_width=0,
-    ),
-    "tilted saddle": lambda: Surface(
-        lambda u, v: np.array([u, v, 0.4 * (u * u - v * v)]),
-        u_range=[-1.5, 1.5],
-        v_range=[-1.5, 1.5],
-        resolution=(16, 16),
-        stroke_width=0,
-    ).rotate(0.9, axis=np.array([1.0, 0.4, 0.0])),
-    "tilted torus": lambda: Torus(
-        major_radius=2, minor_radius=0.7, resolution=(32, 16), stroke_width=0
-    ).rotate(0.8, axis=np.array([1.0, 0.0, 0.0])),
-}
-
-
-def both_pictures(export, name):
-    with tempconfig(
-        {
-            "pixel_width": 640,
-            "pixel_height": 360,
-            "frame_height": 8.0,
-            "frame_width": 128 / 9,
-        }
-    ):
-        drawn = manim_picture(PICTURES[name]())
-        exported = oracles.picture(export(PICTURES[name]()), 640, 360, 8.0)
-    return drawn, exported
-
-
 @pytest.mark.promise("SURF-8")
-@pytest.mark.parametrize("name", PICTURES)
+@pytest.mark.parametrize("name", SURFACES)
 def test_picture_matches_manim(export, name):
-    drawn, exported = both_pictures(export, name)
+    drawn, exported = photograph(export, SURFACES[name])
     assert oracles.overlap(drawn, exported) > 0.97
-    both = (drawn.max(axis=2) > 40) & (exported.max(axis=2) > 40)
-    difference = np.abs(drawn[both].astype(float) - exported[both]).mean()
-    assert difference < 8, f"colours differ by {difference:.0f} of 255 on average"
+    assert oracles.color_difference(drawn, exported) < 8

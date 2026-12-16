@@ -7,7 +7,7 @@ from dataclasses import dataclass
 import numpy as np
 from hypothesis import strategies as st
 
-from manimvtk import ManimColor, Surface
+from manimvtk import PI, RIGHT, Circle, ManimColor, Square, Surface, VMobject
 
 
 @dataclass(frozen=True)
@@ -59,3 +59,73 @@ sheets = st.builds(
     wave_v=number(0.2, 2),
 )
 colors = st.tuples(*[st.integers(0, 255)] * 3).map(ManimColor.from_rgb)
+
+
+@dataclass(frozen=True)
+class Piece:
+    """A disc or a box, with an optional hole of the same form in its middle."""
+
+    round: bool
+    size: float
+    hole: float  # Size of the hole as a share of the piece; 0 for none.
+    hole_is_open: bool = True  # Manim fills a hole that is drawn in the same direction.
+
+    def outline(self, size: float, reverse: bool):
+        shape = Circle(size) if self.round else Square(2 * size)
+        return shape.reverse_points() if reverse else shape
+
+    @property
+    def area(self) -> float:
+        full = PI if self.round else 4
+        open_share = self.hole**2 if self.hole_is_open else 0
+        return full * self.size**2 * (1 - open_share)
+
+    def covers(self, x, y) -> bool | None:
+        """Whether a spot relative to the middle is filled. None if it is too close to call."""
+        reach = np.hypot(x, y) if self.round else max(abs(x), abs(y))
+        hole = self.hole * self.size
+        if min(abs(reach - self.size), abs(reach - hole)) < 0.02:
+            return None
+        return reach < self.size and not (self.hole_is_open and reach < hole)
+
+
+@dataclass(frozen=True)
+class Plate:
+    """Pieces in a row, three units apart, in one single VMobject."""
+
+    pieces: tuple[Piece, ...]
+
+    def build(self, **style) -> VMobject:
+        plate = VMobject(**{"fill_opacity": 1, "stroke_width": 0, **style})
+        for i, piece in enumerate(self.pieces):
+            parts = [piece.outline(piece.size, False)]
+            if piece.hole:
+                inner = piece.outline(piece.hole * piece.size, piece.hole_is_open)
+                parts.append(inner)
+            for part in parts:
+                plate.append_points(part.shift(3 * i * RIGHT).points)
+        return plate
+
+    @property
+    def area(self) -> float:
+        return sum(piece.area for piece in self.pieces)
+
+    def spots(self):
+        """Spots on and around each piece, and whether each one should be filled."""
+        for i, piece in enumerate(self.pieces):
+            for x, y in SPOTS * 1.2 * piece.size:
+                wanted = piece.covers(x, y)
+                if wanted is not None:
+                    yield np.array([3 * i + x, y, 0]), wanted
+
+
+SPOTS = np.random.default_rng(0).uniform(-1, 1, (25, 2))
+
+pieces = st.builds(
+    Piece,
+    st.booleans(),
+    number(0.3, 1.3),
+    st.one_of(st.just(0.0), number(0.2, 0.8)),
+    st.booleans(),
+)
+plates = st.builds(lambda p: Plate(tuple(p)), st.lists(pieces, min_size=1, max_size=3))

@@ -227,4 +227,11 @@ render_options = option_group(
         default=None,
         help="Export VTK time series (.pvd) for animation playback in ParaView. Works with any renderer.",
     ),
+    option(
+        "--vtk-outlines",
+        "vtk_outlines",
+        type=Choice(["lines", "tubes"], case_sensitive=False),
+        default=None,
+        help="Export outlines as lines with their thickness attached (default), or as solid tubes.",
+    ),
 )
