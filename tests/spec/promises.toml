@@ -44,92 +44,50 @@ known_broken = []
 [FLAT-1]
 title = "Smooth curves"
 promise = "Curved shapes are exported as smooth curves: a circle is a circle."
-known_broken = [
-    "test_circle_is_round[fill]",
-    "test_circle_is_round[outline]",
-    "test_curved_area_matches_the_textbook[circle]",
-    "test_curved_area_matches_the_textbook[dot]",
-    "test_curved_area_matches_the_textbook[ellipse]",
-]
+known_broken = []
 
 [FLAT-2]
 title = "Holes stay open"
 promise = "Holes in rings, letters and other shapes stay open, and everything else is filled once."
-known_broken = [
-    "test_filled_where_manim_fills",
-]
+known_broken = []
 
 [FLAT-3]
 title = "Nothing is left out"
 promise = "Every visible part of a shape is exported, such as the tip of an arrow."
-known_broken = [
-    "test_every_visible_part_is_exported[lines-arrow]",
-    "test_every_visible_part_is_exported[lines-axes]",
-    "test_every_visible_part_is_exported[lines-double arrow]",
-    "test_every_visible_part_is_exported[lines-number line]",
-    "test_every_visible_part_is_exported[lines-text]",
-    "test_every_visible_part_is_exported[tubes-arrow]",
-    "test_every_visible_part_is_exported[tubes-axes]",
-    "test_every_visible_part_is_exported[tubes-background outline]",
-    "test_every_visible_part_is_exported[tubes-dashed line]",
-    "test_every_visible_part_is_exported[tubes-double arrow]",
-    "test_every_visible_part_is_exported[tubes-number line]",
-    "test_every_visible_part_is_exported[tubes-text]",
-]
+known_broken = []
 
 [FLAT-4]
 title = "Pieces stay separate"
 promise = "Separate pieces of a shape are never joined."
-known_broken = [
-    "test_separate_fills_are_not_joined",
-    "test_separate_lines_are_not_joined",
-]
+known_broken = []
 
 [FLAT-5]
 title = "Keeps its outline"
 promise = "A shape keeps its outline, in its own colour. Outlines are lines with their thickness attached, or solid tubes on request."
-known_broken = [
-    "test_outline_as_lines",
-    "test_outline_as_tubes",
-]
+known_broken = []
 
 [FLAT-6]
 title = "Keeps colours, gradients and transparency"
 promise = "Every spot of a flat shape is exported in the colour and opacity it has in Manim."
-known_broken = [
-    "test_fill_and_outline_keep_their_own_colors",
-    "test_gradients",
-]
+known_broken = []
 
 [FLAT-7]
 title = "Moves and groups exactly"
 promise = "Moving, rotating, scaling or grouping a flat shape does exactly the same to its export."
-known_broken = [
-    "test_export_follows_the_shape",
-    "test_grouping_a_shape_changes_nothing",
-]
+known_broken = []
 
 [FLAT-8]
 title = "Looks like Manim"
 promise = "With its outline thickness applied, the exported file matches the picture Manim draws."
-known_broken = [
-    "test_shape_matches_manim[lines-arrows]",
-    "test_shape_matches_manim[lines-circle and ring]",
-    "test_shape_matches_manim[lines-gradient]",
-    "test_shape_matches_manim[lines-letters]",
-    "test_shape_matches_manim[lines-number line]",
-    "test_shape_matches_manim[lines-outlined square]",
-    "test_shape_matches_manim[tubes-arrows]",
-    "test_shape_matches_manim[tubes-circle and ring]",
-    "test_shape_matches_manim[tubes-gradient]",
-    "test_shape_matches_manim[tubes-letters]",
-    "test_shape_matches_manim[tubes-number line]",
-    "test_shape_matches_manim[tubes-outlined square]",
-]
+known_broken = []
 
 # Corruptions that the checks must notice. This list may only get longer.
 [sabotage]
 must_catch = [
+    "all lines joined",
+    "outline thickness lost",
+    "no outlines",
+    "one line missing",
     "one face missing",
     "one face doubled",
     "invisible",

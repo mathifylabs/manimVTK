@@ -46,6 +46,17 @@ manimvtk -pqh scene.py MyScene --vtk-time-series
   Detailed guide on time series export
 </Card>
 
+## Outlines
+
+Choose how the outlines of shapes are exported:
+
+| Option | Result |
+|--------|--------|
+| `--vtk-outlines lines` | Lines, with their thickness attached as `LineWidth` point data in scene units. This is the default. Most viewers draw lines one pixel wide unless you tell them to use this data. |
+| `--vtk-outlines tubes` | Solid tubes that are as thick as the outline in Manim. They look the same in every viewer, but they make larger files. |
+
+In ParaView, you can turn lines into tubes with the **Tube** filter: set **Vary Radius** to *By Absolute Scalar* and use an array with half of `LineWidth`.
+
 ## File Formats
 
 ### VTK PolyData (.vtp)
