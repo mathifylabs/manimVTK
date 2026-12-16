@@ -122,3 +122,6 @@ dist/
 
 # Ignore the built dependencies
 third_party/*
+
+# Output of scripts/referee.sh
+/referee-out/

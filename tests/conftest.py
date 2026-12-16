@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import sys
 from pathlib import Path
 
@@ -51,6 +52,9 @@ def pytest_addoption(parser):
 
 
 def pytest_configure(config):
+    # An older Cairo skips every picture test, which must not pass for a verdict.
+    if os.environ.get("MANIMVTK_REFEREE") and cairo.cairo_version() < 11800:
+        raise pytest.UsageError("the referee needs Cairo 1.18 or newer")
     config.addinivalue_line("markers", "skip_end_to_end: mark test as end_to_end test")
 
 
