@@ -88,6 +88,7 @@ scientific = [
 dev = [
     "furo>=2024.8.6",
     "gitpython>=3.1.44",
+    "hypothesis>=6.100.0",
     "matplotlib>=3.9.4",
     "myst-parser>=3.0.1",
     "pre-commit>=4.1.0",
