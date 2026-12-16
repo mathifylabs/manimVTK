@@ -18,13 +18,7 @@ class StarScene(Scene):
         self.add(circle)
         star = Star()
         self.play(Create(star))
-        click_path = (
-            Path(__file__).parent.parent.parent
-            / "docs"
-            / "source"
-            / "_static"
-            / "click.wav"
-        )
+        click_path = Path(__file__).parent / "click.wav"
         self.add_sound(click_path)
         self.wait()
 

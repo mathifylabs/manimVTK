@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import sys
 from pathlib import Path
 
@@ -9,6 +10,9 @@ import moderngl
 import pytest
 
 import manimvtk
+
+# The promise checks read promises.toml with tomllib, which needs Python 3.11.
+collect_ignore = ["spec"] if sys.version_info < (3, 11) else []
 
 
 def pytest_report_header(config):
@@ -48,10 +52,18 @@ def pytest_addoption(parser):
         default=False,
         help="Will create the control data for EACH running tests. ",
     )
+    spec = parser.getgroup("spec", "promise checks in tests/spec")
+    spec.addoption("--exporter", choices=["library", "reference"], default="library")
+    spec.addoption("--sabotage", default="", help="Corrupt every export in this way.")
+    spec.addoption("--results", default="", help="Write promise results to this file.")
 
 
 def pytest_configure(config):
+    # An older Cairo skips every picture test, which must not pass for a verdict.
+    if os.environ.get("MANIMVTK_REFEREE") and cairo.cairo_version() < 11800:
+        raise pytest.UsageError("the referee needs Cairo 1.18 or newer")
     config.addinivalue_line("markers", "skip_end_to_end: mark test as end_to_end test")
+    config.addinivalue_line("markers", "promise(id): check for a promise in tests/spec")
 
 
 def pytest_collection_modifyitems(config, items):
@@ -64,6 +76,16 @@ def pytest_collection_modifyitems(config, items):
         for item in items:
             if "slow" in item.keywords:
                 item.add_marker(slow_skip)
+
+
+@pytest.fixture(autouse=True)
+def start_with_cairo():
+    """Undo a renderer switch left over from an earlier test.
+
+    Setting the renderer also swaps the base classes of many mobjects, and leaving a
+    tempconfig does not swap them back.
+    """
+    manimvtk.config.renderer = "cairo"
 
 
 @pytest.fixture(autouse=True)

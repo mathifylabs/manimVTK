@@ -1,0 +1,62 @@
+# Each promise is a guarantee to people who use ManimVTK.
+# known_broken lists checks that fail today. It may only get shorter.
+
+[SURF-1]
+title = "No holes, no double layers"
+promise = "An exported surface covers every part of the original exactly once."
+known_broken = []
+
+[SURF-2]
+title = "Right place, right size"
+promise = "An exported surface has the position, extent and area that its formula describes."
+known_broken = []
+
+[SURF-3]
+title = "Moves with the scene"
+promise = "Moving, rotating or scaling a surface does exactly the same to its export."
+known_broken = []
+
+[SURF-4]
+title = "Keeps its colours"
+promise = "Every face is exported in the colour it has in Manim, including checkerboard patterns."
+known_broken = []
+
+[SURF-5]
+title = "Keeps its transparency"
+promise = "A see-through surface is exported just as see-through."
+known_broken = []
+
+[SURF-6]
+title = "Data stays attached"
+promise = "Scientific values attached to a surface come back from the file unchanged, each at its own point."
+known_broken = []
+
+[SURF-7]
+title = "Grouping changes nothing"
+promise = "A surface exports the same whether it is alone or inside a group."
+known_broken = []
+
+[SURF-8]
+title = "Looks like Manim"
+promise = "A picture of the exported file matches the picture Manim draws."
+known_broken = []
+
+# Corruptions that the checks must notice. This list may only get longer.
+[sabotage]
+must_catch = [
+    "one face missing",
+    "one face doubled",
+    "invisible",
+    "always solid",
+    "all points at the origin",
+    "everything ten times too big",
+    "everything 2% too big",
+    "shifted slightly to the right",
+    "mirrored left to right",
+    "flattened",
+    "no faces",
+    "red and blue swapped",
+    "everything white",
+    "data all zero",
+    "data shifted by one point",
+]

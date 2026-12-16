@@ -8,7 +8,7 @@ from unittest.mock import MagicMock
 import numpy as np
 import pytest
 
-from manimvtk import Circle, Sphere, Square, tempconfig
+from manimvtk import WHITE, Circle, Sphere, Square, tempconfig
 from manimvtk.camera.three_d_camera import ThreeDCamera
 from manimvtk.constants import DEGREES
 from manimvtk.scene.scene import Scene
@@ -433,3 +433,21 @@ class TestVTKRendererThreeDScene:
             filepath = renderer.export_vtk(scene)
             assert filepath.exists()
 
+
+class TestVideoTransparency:
+    """Transparency in rendered frames."""
+
+    def test_transparency_is_applied_once(self, tmp_path):
+        """A half transparent white square on black is mid gray, not dark gray."""
+        with tempconfig(
+            {"media_dir": str(tmp_path), "pixel_width": 80, "pixel_height": 60}
+        ):
+            renderer = VTKRenderer()
+            scene = Scene(renderer=renderer)
+            renderer.init_scene(scene)
+            if not renderer._vtk_rendering_available:
+                pytest.skip("VTK cannot render here")
+            square = Square(4, fill_color=WHITE, fill_opacity=0.5, stroke_width=0)
+            renderer._update_vtk_scene([square])
+            center = renderer.get_frame()[30, 40, :3]
+            assert center == pytest.approx([127.5] * 3, abs=12)

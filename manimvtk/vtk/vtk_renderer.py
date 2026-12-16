@@ -422,23 +422,25 @@ class VTKRenderer:
         actor = vtk.vtkActor()
         actor.SetMapper(mapper)
 
-        # Set properties
-        prop = actor.GetProperty()
+        # Converted mobjects carry a color and an opacity for every point. Setting the
+        # actor's opacity as well would apply the transparency twice.
+        if polydata.GetPointData().GetScalars() is None:
+            prop = actor.GetProperty()
 
-        # Get color
-        try:
-            color = mobj.get_color()
-            rgb = color.to_rgb() if hasattr(color, "to_rgb") else [1.0, 1.0, 1.0]
-            prop.SetColor(*rgb)
-        except Exception:
-            prop.SetColor(1.0, 1.0, 1.0)
+            # Get color
+            try:
+                color = mobj.get_color()
+                rgb = color.to_rgb() if hasattr(color, "to_rgb") else [1.0, 1.0, 1.0]
+                prop.SetColor(*rgb)
+            except Exception:
+                prop.SetColor(1.0, 1.0, 1.0)
 
-        # Get opacity
-        try:
-            opacity = mobj.get_fill_opacity() if hasattr(mobj, "get_fill_opacity") else 1.0
-            prop.SetOpacity(opacity)
-        except Exception:
-            prop.SetOpacity(1.0)
+            # Get opacity
+            try:
+                opacity = mobj.get_fill_opacity() if hasattr(mobj, "get_fill_opacity") else 1.0
+                prop.SetOpacity(opacity)
+            except Exception:
+                prop.SetOpacity(1.0)
 
         # Add to renderer
         self._renderer.AddActor(actor)

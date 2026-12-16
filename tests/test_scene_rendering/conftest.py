@@ -6,7 +6,7 @@ import pytest
 
 
 @pytest.fixture
-def manimvtk.cfg_file():
+def manim_cfg_file():
     return Path(__file__).parent / "manimvtk.cfg"
 
 
