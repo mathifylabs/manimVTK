@@ -206,6 +206,8 @@ def picture(
         actor = vtk.vtkActor()
         actor.SetMapper(mapper)
         actor.GetProperty().LightingOff()
+        # One pixel wide in the final picture, which is four times smaller.
+        actor.GetProperty().SetLineWidth(4)
         renderer.AddActor(actor)
     camera = renderer.GetActiveCamera()
     camera.ParallelProjectionOn()
