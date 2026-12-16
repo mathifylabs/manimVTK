@@ -67,6 +67,16 @@ def pytest_collection_modifyitems(config, items):
 
 
 @pytest.fixture(autouse=True)
+def start_with_cairo():
+    """Undo a renderer switch left over from an earlier test.
+
+    Setting the renderer also swaps the base classes of many mobjects, and leaving a
+    tempconfig does not swap them back.
+    """
+    manimvtk.config.renderer = "cairo"
+
+
+@pytest.fixture(autouse=True)
 def temp_media_dir(tmpdir, monkeypatch, request):
     if isinstance(request.node, pytest.DoctestItem):
         monkeypatch.chdir(tmpdir)

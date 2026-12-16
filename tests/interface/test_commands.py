@@ -30,9 +30,9 @@ def test_manim_cfg_subcommand():
     runner = CliRunner()
     result = runner.invoke(main, command, prog_name="manimvtk")
     expected_output = f"""\
-Manim Community v{__version__}
+ManimVTK v{__version__}
 
-Usage: manim cfg [OPTIONS] COMMAND [ARGS]...
+Usage: manimvtk cfg [OPTIONS] COMMAND [ARGS]...
 
   Manages Manim configuration files.
 
@@ -54,9 +54,9 @@ def test_manim_plugins_subcommand():
     runner = CliRunner()
     result = runner.invoke(main, command, prog_name="manimvtk")
     expected_output = f"""\
-Manim Community v{__version__}
+ManimVTK v{__version__}
 
-Usage: manim plugins [OPTIONS]
+Usage: manimvtk plugins [OPTIONS]
 
   Manages Manim plugins.
 
@@ -105,9 +105,9 @@ def test_manim_init_subcommand():
     runner = CliRunner()
     result = runner.invoke(main, command, prog_name="manimvtk")
     expected_output = f"""\
-Manim Community v{__version__}
+ManimVTK v{__version__}
 
-Usage: manim init [OPTIONS] COMMAND [ARGS]...
+Usage: manimvtk init [OPTIONS] COMMAND [ARGS]...
 
   Create a new project or insert a new scene.
 
@@ -130,7 +130,7 @@ def test_manim_init_project(tmp_path):
         result = runner.invoke(main, command, prog_name="manimvtk", input="Default\n")
         assert not result.exception
         assert (Path(tmp_dir) / "testproject/main.py").exists()
-        assert (Path(tmp_dir) / "testproject/manim.cfg").exists()
+        assert (Path(tmp_dir) / "testproject/manimvtk.cfg").exists()
 
 
 def test_manim_init_scene(tmp_path):
