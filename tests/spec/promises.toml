@@ -1,0 +1,76 @@
+# Each promise is a guarantee to people who use ManimVTK.
+# known_broken lists checks that fail today. It may only get shorter.
+
+[SURF-1]
+title = "No holes, no double layers"
+promise = "An exported surface covers every part of the original exactly once."
+known_broken = [
+    "test_every_spot_is_covered_once",
+    "test_closed_shapes_are_watertight[Sphere]",
+    "test_closed_shapes_are_watertight[Torus]",
+]
+
+[SURF-2]
+title = "Right place, right size"
+promise = "An exported surface has the position, extent and area that its formula describes."
+known_broken = [
+    "test_area_matches_the_textbook[cone]",
+    "test_area_matches_the_textbook[cylinder]",
+    "test_faces_span_the_formula",
+]
+
+[SURF-3]
+title = "Moves with the scene"
+promise = "Moving, rotating or scaling a surface does exactly the same to its export."
+known_broken = []
+
+[SURF-4]
+title = "Keeps its colours"
+promise = "Every face is exported in the colour it has in Manim, including checkerboard patterns."
+known_broken = [
+    "test_checkerboard_colors",
+]
+
+[SURF-5]
+title = "Keeps its transparency"
+promise = "A see-through surface is exported just as see-through."
+known_broken = [
+    "test_transparency",
+]
+
+[SURF-6]
+title = "Data stays attached"
+promise = "Scientific values attached to a surface come back from the file unchanged, each at its own point."
+known_broken = []
+
+[SURF-7]
+title = "Grouping changes nothing"
+promise = "A surface exports the same whether it is alone or inside a group."
+known_broken = [
+    "test_grouping_does_not_change_the_export",
+]
+
+[SURF-8]
+title = "Looks like Manim"
+promise = "A picture of the exported file matches the picture Manim draws."
+known_broken = [
+    "test_picture_matches_manim[wavy flag]",
+    "test_picture_matches_manim[tilted saddle]",
+    "test_picture_matches_manim[tilted torus]",
+]
+
+# Corruptions that the checks must notice. This list may only get longer.
+[sabotage]
+must_catch = [
+    "all points at the origin",
+    "everything ten times too big",
+    "everything 2% too big",
+    "shifted slightly to the right",
+    "mirrored left to right",
+    "flattened",
+    "no faces",
+    "red and blue swapped",
+    "everything white",
+    "data all zero",
+    "data shifted by one point",
+]
