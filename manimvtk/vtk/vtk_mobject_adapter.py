@@ -260,21 +260,24 @@ def _vgroup_to_vtk_polydata(mobj: VMobject) -> Any:
     """
     vtk = _get_vtk()
 
-    # Use family_members_with_points to get all leaf mobjects with actual geometry
-    members_with_points = mobj.family_members_with_points()
-
-    if not members_with_points:
-        # No geometry found, return empty PolyData
-        return vtk.vtkPolyData()
+    from manimvtk.mobject.three_d.three_dimensions import Surface
 
     # Use vtkAppendPolyData to combine all child geometries
     append_filter = vtk.vtkAppendPolyData()
 
-    for child in members_with_points:
-        # Recursively convert each child to PolyData
-        child_polydata = vmobject_to_vtk_polydata(child)
-        if child_polydata.GetNumberOfPoints() > 0:
-            append_filter.AddInputData(child_polydata)
+    def collect(member: Mobject) -> None:
+        # A Surface converts its own faces, so that it exports the same in a group.
+        is_surface = isinstance(member, Surface)
+        if is_surface or len(member.points) > 0:
+            convert = surface_to_vtk_polydata if is_surface else vmobject_to_vtk_polydata
+            polydata = convert(member)
+            if polydata.GetNumberOfPoints() > 0:
+                append_filter.AddInputData(polydata)
+        if not is_surface:
+            for submobject in member.submobjects:
+                collect(submobject)
+
+    collect(mobj)
 
     if append_filter.GetNumberOfInputConnections(0) == 0:
         # No valid geometry was added
@@ -282,6 +285,35 @@ def _vgroup_to_vtk_polydata(mobj: VMobject) -> Any:
 
     append_filter.Update()
     return append_filter.GetOutput()
+
+
+def _sample_outline(
+    mobj: VMobject, samples_per_curve: int = SAMPLES_PER_BEZIER_CURVE
+) -> np.ndarray:
+    """Return points along a closed outline of cubic bezier curves.
+
+    Parameters
+    ----------
+    mobj : VMobject
+        The VMobject to sample.
+    samples_per_curve : int
+        Number of sample points per curve.
+
+    Returns
+    -------
+    np.ndarray
+        The points in order, with shape (N, 3). The first point is not repeated.
+    """
+    t = np.linspace(0, 1, samples_per_curve, endpoint=False)[:, np.newaxis]
+    return np.concatenate(
+        [
+            (1 - t) ** 3 * start
+            + 3 * (1 - t) ** 2 * t * handle1
+            + 3 * (1 - t) * t**2 * handle2
+            + t**3 * end
+            for start, handle1, handle2, end in mobj.get_cubic_bezier_tuples()
+        ]
+    )
 
 
 def surface_to_vtk_polydata(
@@ -310,92 +342,38 @@ def surface_to_vtk_polydata(
     """
     vtk = _get_vtk()
 
-    # Manim's Surface is a VGroup of patches - collect all points from submobjects
-    all_points = []
-    for mobject in surface.get_family():
-        if hasattr(mobject, "points") and len(mobject.points) > 0:
-            all_points.extend(mobject.points)
-
-    if not all_points:
-        # Return empty polydata if no points found
-        polydata = vtk.vtkPolyData()
-        return polydata
-
-    all_points = np.array(all_points)
-
-    # Create VTK points
     points = vtk.vtkPoints()
-    for p in all_points:
-        points.InsertNextPoint(float(p[0]), float(p[1]), float(p[2]))
-
-    # Get color
-    try:
-        color = surface.get_color()
-        rgba = color.to_rgba() if hasattr(color, "to_rgba") else [1.0, 1.0, 1.0, 1.0]
-        rgba_int = [int(c * 255) for c in rgba[:3]] + [255]
-    except Exception:
-        rgba_int = [255, 255, 255, 255]
-
-    # Add colors for each point
+    polys = vtk.vtkCellArray()
     colors = vtk.vtkUnsignedCharArray()
     colors.SetNumberOfComponents(4)
     colors.SetName("Colors")
-    for _ in range(len(all_points)):
-        colors.InsertNextTuple4(*rgba_int)
 
-    # Create polygons from bezier patches
-    polys = vtk.vtkCellArray()
+    # A Surface is a group of patches on a (u, v) grid. Each has its own color, so they
+    # do not share points. Subclasses such as Cylinder also contain circles as end caps.
+    for face in surface.family_members_with_points():
+        if face.get_num_curves() == 0:
+            continue  # A lone helper point, as at the tip of a Cone.
+        if hasattr(face, "u_index"):
+            # The edges of a patch bulge a little. Connecting its corners with straight
+            # lines instead keeps neighbors joined and free of overlaps.
+            outline = face.get_start_anchors()
+        else:
+            outline = _sample_outline(face)
 
-    # Manim's 3D surfaces are composed of cubic bezier patches.
-    # Each patch uses 16 control points arranged in a 4x4 grid:
-    #
-    #   0   1   2   3     (row 0)
-    #   4   5   6   7     (row 1)
-    #   8   9  10  11     (row 2)
-    #  12  13  14  15     (row 3)
-    #
-    # For VTK export, we approximate each bezier patch as two triangles
-    # using the four corner control points.
-    bezier_patch_size = 4  # 4x4 grid
-    num_control_points_per_patch = bezier_patch_size * bezier_patch_size  # 16 points
+        rgba = [*face.get_fill_color().to_rgb(), face.get_fill_opacity()]
+        rgba_int = [round(255 * float(c)) for c in rgba]
 
-    # Corner indices within a 4x4 bezier patch (row-major order):
-    # Top-left (0,0) = 0, Top-right (0,3) = 3
-    # Bottom-left (3,0) = 12, Bottom-right (3,3) = 15
-    corner_top_left = 0
-    corner_top_right = bezier_patch_size - 1  # 3
-    corner_bottom_left = (bezier_patch_size - 1) * bezier_patch_size  # 12
-    corner_bottom_right = num_control_points_per_patch - 1  # 15
-
-    num_points = len(all_points)
-
-    for patch_start in range(0, num_points, num_control_points_per_patch):
-        if patch_start + num_control_points_per_patch > num_points:
-            break
-
-        # Get corner indices for this patch
-        corners = [
-            patch_start + corner_top_left,
-            patch_start + corner_top_right,
-            patch_start + corner_bottom_left,
-            patch_start + corner_bottom_right,
-        ]
-
-        # Triangle 1: top-left, top-right, bottom-left
-        tri1 = vtk.vtkTriangle()
-        tri1.GetPointIds().SetId(0, corners[0])
-        tri1.GetPointIds().SetId(1, corners[1])
-        tri1.GetPointIds().SetId(2, corners[2])
-        polys.InsertNextCell(tri1)
-
-        # Triangle 2: top-right, bottom-right, bottom-left
-        tri2 = vtk.vtkTriangle()
-        tri2.GetPointIds().SetId(0, corners[1])
-        tri2.GetPointIds().SetId(1, corners[3])
-        tri2.GetPointIds().SetId(2, corners[2])
-        polys.InsertNextCell(tri2)
+        first = points.GetNumberOfPoints()
+        for p in outline:
+            points.InsertNextPoint(float(p[0]), float(p[1]), float(p[2]))
+            colors.InsertNextTuple4(*rgba_int)
+        for i in range(1, len(outline) - 1):
+            polys.InsertNextCell(3, [first, first + i, first + i + 1])
 
     polydata = vtk.vtkPolyData()
+    if points.GetNumberOfPoints() == 0:
+        return polydata
+
     polydata.SetPoints(points)
     polydata.SetPolys(polys)
     polydata.GetPointData().SetScalars(colors)

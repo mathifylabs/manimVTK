@@ -4,20 +4,12 @@
 [SURF-1]
 title = "No holes, no double layers"
 promise = "An exported surface covers every part of the original exactly once."
-known_broken = [
-    "test_every_spot_is_covered_once",
-    "test_closed_shapes_are_watertight[Sphere]",
-    "test_closed_shapes_are_watertight[Torus]",
-]
+known_broken = []
 
 [SURF-2]
 title = "Right place, right size"
 promise = "An exported surface has the position, extent and area that its formula describes."
-known_broken = [
-    "test_area_matches_the_textbook[cone]",
-    "test_area_matches_the_textbook[cylinder]",
-    "test_faces_span_the_formula",
-]
+known_broken = []
 
 [SURF-3]
 title = "Moves with the scene"
@@ -27,16 +19,12 @@ known_broken = []
 [SURF-4]
 title = "Keeps its colours"
 promise = "Every face is exported in the colour it has in Manim, including checkerboard patterns."
-known_broken = [
-    "test_checkerboard_colors",
-]
+known_broken = []
 
 [SURF-5]
 title = "Keeps its transparency"
 promise = "A see-through surface is exported just as see-through."
-known_broken = [
-    "test_transparency",
-]
+known_broken = []
 
 [SURF-6]
 title = "Data stays attached"
@@ -46,22 +34,20 @@ known_broken = []
 [SURF-7]
 title = "Grouping changes nothing"
 promise = "A surface exports the same whether it is alone or inside a group."
-known_broken = [
-    "test_grouping_does_not_change_the_export",
-]
+known_broken = []
 
 [SURF-8]
 title = "Looks like Manim"
 promise = "A picture of the exported file matches the picture Manim draws."
-known_broken = [
-    "test_picture_matches_manim[wavy flag]",
-    "test_picture_matches_manim[tilted saddle]",
-    "test_picture_matches_manim[tilted torus]",
-]
+known_broken = []
 
 # Corruptions that the checks must notice. This list may only get longer.
 [sabotage]
 must_catch = [
+    "one face missing",
+    "one face doubled",
+    "invisible",
+    "always solid",
     "all points at the origin",
     "everything ten times too big",
     "everything 2% too big",
