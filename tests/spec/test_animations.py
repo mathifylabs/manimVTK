@@ -136,8 +136,7 @@ def check_against_video(export_animation, name):
         if (filmed.max(axis=2) > 40).sum() < 50:
             assert (shown.max(axis=2) > 40).sum() < 100, f"frame {index}"
             continue
-        assert oracles.overlap(filmed, shown) > 0.93, f"frame {index}"
-        assert oracles.color_difference(filmed, shown) < 14, f"frame {index}"
+        pictures.compare(filmed, shown, f"{name} frame {index}", 0.93, 14)
 
 
 @pytest.mark.promise("ANIM-3")

@@ -155,8 +155,18 @@ jobs:
           uv sync --all-extras --locked
 
       - name: Run tests
+        env:
+          SPEC_PICTURES: spec-pictures
         run: |
           uv run python -m pytest
+
+      - name: Keep the pictures of failed checks
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: spec-pictures-${{ matrix.os }}-${{ matrix.python }}
+          path: spec-pictures/
+          if-no-files-found: ignore
 
       - name: Run module doctests
         run: |

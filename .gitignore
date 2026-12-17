@@ -125,3 +125,4 @@ third_party/*
 
 # Output of scripts/referee.sh
 /referee-out/
+/spec-pictures/

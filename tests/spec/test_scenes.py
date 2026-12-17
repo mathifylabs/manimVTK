@@ -30,7 +30,7 @@ from manimvtk import (
 )
 
 from . import oracles
-from .pictures import HEIGHT, SCENES, WIDTH, last_frame
+from .pictures import HEIGHT, SCENES, WIDTH, compare, last_frame
 from .strategies import colors, number
 
 
@@ -244,8 +244,7 @@ def test_opens_like_the_last_frame(export_scene, name, renderer):
     scene, entry = export_scene(SCENES[name], renderer)
     drawn = last_frame(scene)
     opened = oracles.scene_picture(oracles.open_scene(entry), WIDTH, HEIGHT)
-    assert oracles.overlap(drawn, opened) > 0.97
-    assert oracles.color_difference(drawn, opened) < 10
+    compare(drawn, opened, f"{name} {renderer}", 0.97, 10)
 
 
 # VIEW-2 and VIEW-3: pinned titles and labels that face the viewer

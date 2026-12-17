@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import os
+import re
 from pathlib import Path
 
 import numpy as np
+from PIL import Image
 
 from manimvtk import (
     BLUE,
@@ -146,6 +149,31 @@ def export_like_a_user(scene_class, media_dir, renderer="cairo", write=None):
             else:
                 write(scene, folder)
     return scene, folder / f"{name}_final.vtm"
+
+
+def compare(drawn, exported, name, overlap, color) -> None:
+    """Assert that two pictures match. If not, keep them in the SPEC_PICTURES folder.
+
+    The third picture shows what only the first one has in red, and what only the second
+    one has in green.
+    """
+    shared = oracles.overlap(drawn, exported)
+    difference = oracles.color_difference(drawn, exported)
+    if shared > overlap and difference < color:
+        return
+    if folder := os.environ.get("SPEC_PICTURES"):
+        one, other = drawn.max(axis=2) > 40, exported.max(axis=2) > 40
+        third = np.zeros_like(drawn)
+        third[one & other] = 90
+        third[one & ~other] = [255, 60, 60]
+        third[other & ~one] = [60, 255, 60]
+        Path(folder).mkdir(parents=True, exist_ok=True)
+        sheet = Image.fromarray(np.hstack([drawn, exported, third]))
+        sheet.save(Path(folder) / f"{re.sub(r'[^a-zA-Z0-9]+', '-', name)}.png")
+    raise AssertionError(
+        f"{name}: overlap {shared:.3f}, has to be over {overlap}; "
+        f"colour difference {difference:.1f}, has to be under {color}"
+    )
 
 
 FRAME_RATE = 10
