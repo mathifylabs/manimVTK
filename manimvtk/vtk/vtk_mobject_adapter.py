@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from manimvtk import config
+from manimvtk import config, logger
 
 from .flat_shapes import (
     LinearGradient,
@@ -23,6 +23,7 @@ from .flat_shapes import (
 if TYPE_CHECKING:
     from manimvtk.mobject.mobject import Mobject
     from manimvtk.mobject.three_d.three_dimensions import Surface
+    from manimvtk.mobject.types.point_cloud_mobject import PMobject
     from manimvtk.mobject.types.vectorized_mobject import VMobject
 
 __all__ = [
@@ -165,40 +166,21 @@ def _flat_shape_parts(mobj: VMobject, outlines: str) -> list[Any]:
 def vmobject_to_vtk_polydata(mobj: VMobject, outlines: str | None = None) -> Any:
     """Convert a VMobject and all its submobjects to VTK PolyData.
 
-    Fills become triangles and outlines become lines or tubes. Parts that Manim does not
-    draw, because they are fully transparent or have no width, are left out.
-
-    Parameters
-    ----------
-    mobj : VMobject
-        The VMobject to convert.
-    outlines : str, optional
-        ``"lines"`` for lines that carry their thickness as ``LineWidth`` point data, in
-        scene units, or ``"tubes"`` for solid tubes of that thickness. If None, uses
-        ``config.vtk_outlines``.
-
-    Returns
-    -------
-    vtkPolyData
-        A VTK PolyData object containing the mobject geometry.
+    See :func:`mobject_to_vtk_polydata`, which does the same for any mobject.
     """
-    from manimvtk.mobject.three_d.three_dimensions import Surface
+    return mobject_to_vtk_polydata(mobj, outlines)
 
-    outlines = outlines or config.vtk_outlines
-    parts = []
 
-    def collect(member: Mobject) -> None:
-        # A Surface converts its own faces, so that it exports the same in a group.
-        if isinstance(member, Surface):
-            parts.append(surface_to_vtk_polydata(member))
-            return
-        if len(member.points) > 0:
-            parts.extend(_flat_shape_parts(member, outlines))
-        for submobject in member.submobjects:
-            collect(submobject)
+def _point_cloud_to_vtk_polydata(mobj: PMobject) -> Any:
+    """Convert the dots of a point cloud, without its submobjects."""
+    vtk = _get_vtk()
 
-    collect(mobj)
-    return _append(parts)
+    polydata = _make_polydata(mobj.points, np.rint(255 * mobj.rgbas))
+    dots = vtk.vtkCellArray()
+    for i in range(len(mobj.points)):
+        dots.InsertNextCell(1, [i])
+    polydata.SetVerts(dots)
+    return polydata
 
 
 def surface_to_vtk_polydata(
@@ -258,53 +240,52 @@ def surface_to_vtk_polydata(
 
 
 def mobject_to_vtk_polydata(mobj: Mobject, outlines: str | None = None) -> Any:
-    """Convert any Mobject to VTK PolyData.
+    """Convert a mobject and all its submobjects to VTK PolyData.
 
-    This is a dispatcher that selects the appropriate conversion
-    function based on the mobject type.
+    Fills become triangles, outlines become lines or tubes, and the dots of point clouds
+    become vertices. What Manim does not draw is left out: parts that are fully
+    transparent or have no width, and helpers such as a ValueTracker. Images are not
+    supported and cause a warning.
 
     Parameters
     ----------
     mobj : Mobject
         The mobject to convert.
     outlines : str, optional
-        How to show outlines. See :func:`vmobject_to_vtk_polydata`.
+        ``"lines"`` for lines that carry their thickness as ``LineWidth`` point data, in
+        scene units, or ``"tubes"`` for solid tubes of that thickness. If None, uses
+        ``config.vtk_outlines``.
 
     Returns
     -------
     vtkPolyData
         A VTK PolyData object containing the mobject geometry.
     """
-    vtk = _get_vtk()
+    from manimvtk.mobject.three_d.three_dimensions import Surface
+    from manimvtk.mobject.types.image_mobject import AbstractImageMobject
+    from manimvtk.mobject.types.point_cloud_mobject import PMobject
+    from manimvtk.mobject.types.vectorized_mobject import VMobject
 
-    # Try to import types for checking
-    try:
-        from manimvtk.mobject.three_d.three_dimensions import Surface
+    outlines = outlines or config.vtk_outlines
+    parts = []
 
-        if isinstance(mobj, Surface):
-            return surface_to_vtk_polydata(mobj)
-    except ImportError:
-        pass
+    def collect(member: Mobject) -> None:
+        if isinstance(member, Surface):
+            # A Surface converts its own faces.
+            parts.append(surface_to_vtk_polydata(member))
+            return
+        if isinstance(member, AbstractImageMobject):
+            logger.warning("VTK export does not support images. Leaving one out.")
+        elif len(member.points) > 0:
+            if isinstance(member, VMobject):
+                parts.extend(_flat_shape_parts(member, outlines))
+            elif isinstance(member, PMobject):
+                parts.append(_point_cloud_to_vtk_polydata(member))
+        for submobject in member.submobjects:
+            collect(submobject)
 
-    try:
-        from manimvtk.mobject.types.vectorized_mobject import VMobject
-
-        if isinstance(mobj, VMobject):
-            return vmobject_to_vtk_polydata(mobj, outlines)
-    except ImportError:
-        pass
-
-    # Generic fallback: just use points
-    points = vtk.vtkPoints()
-    pts = mobj.points if hasattr(mobj, "points") else []
-
-    for p in pts:
-        points.InsertNextPoint(float(p[0]), float(p[1]), float(p[2]))
-
-    polydata = vtk.vtkPolyData()
-    polydata.SetPoints(points)
-
-    return polydata
+    collect(mobj)
+    return _append(parts)
 
 
 def add_scalar_field(polydata: Any, name: str, values: np.ndarray) -> None:
