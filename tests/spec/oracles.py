@@ -356,6 +356,8 @@ def scene_picture(scene: OpenedScene, width: int, height: int) -> np.ndarray:
 
     for file in scene.files:
         data = read_polydata(scene.folder / file)
+        if scene.view is not None:
+            assert file in roles, f"{file} is in the entry file, but not in the view"
         role = roles.get(file, {"space": "world"})
         if role["space"] == "billboard":
             points = vtk_to_numpy(data.GetPoints().GetData()).astype(float)
@@ -410,7 +412,13 @@ class OpenedAnimation:
             home = home.parent
         assert (home / state["file"]).resolve() == entry.resolve()
         objects = [
-            {**item, "file": os.path.relpath(home / item["file"], entry.parent)}
+            # With forward slashes on every system, as in the entry file.
+            {
+                **item,
+                "file": Path(
+                    os.path.relpath(home / item["file"], entry.parent)
+                ).as_posix(),
+            }
             for item in state["objects"]
         ]
         return OpenedScene(entry.parent, _listed(entry), {**state, "objects": objects})
