@@ -58,8 +58,8 @@ dependencies = [
 
 
 [project.scripts]
+# No "manim" command: it would replace the one of the original Manim.
 "manimvtk" = "manimvtk.__main__:main"
-"manim" = "manimvtk.__main__:main"
 
 [project.urls]
 repository = "https://github.com/mathifylabs/manimVTK"

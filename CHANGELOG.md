@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Removed
+
+- The package no longer installs a `manim` command, which could replace the one of the original Manim. Use `manimvtk`. If you had both packages in one environment, reinstall the original one to get its command back: `pip install --force-reinstall --no-deps manim`.
+
 ## 0.20.0
 
 This release rebuilds the VTK export. Files from earlier versions had missing faces, filled holes and lost outlines, so export your scenes again.

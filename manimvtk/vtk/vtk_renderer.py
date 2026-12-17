@@ -11,7 +11,7 @@ Usage::
     config.renderer = "vtk"
 
     # Or via CLI:
-    manim -pqh MyScene --renderer vtk
+    manimvtk -pqh scene.py MyScene --renderer vtk
 """
 
 from __future__ import annotations

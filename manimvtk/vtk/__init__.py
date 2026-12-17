@@ -8,7 +8,7 @@ This module provides VTK integration for Manim, enabling:
 
 Usage::
 
-    manim -pqh MyScene --renderer vtk --vtk-export
+    manimvtk -pqh scene.py MyScene --vtk-export
 """
 
 from __future__ import annotations
