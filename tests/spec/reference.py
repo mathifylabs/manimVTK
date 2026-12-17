@@ -112,13 +112,15 @@ def add_fill(sheet, mobject):
     along = (np.asarray(end) - start) @ axes[:2].T @ axes[:2]
     y_axis = along / np.linalg.norm(along) if np.linalg.norm(along) > 1e-9 else axes[0]
     x_axis = np.cross(y_axis, axes[2])
-    flat = [np.stack([(p - middle) @ x_axis, (p - middle) @ y_axis], 1) for p in loops]
+    # The third number is the height above the plane, for shapes that are bent.
+    flat = [(p - middle) @ np.stack([x_axis, y_axis, axes[2]], 1) for p in loops]
 
     a = np.concatenate(flat)
     b = np.concatenate([np.roll(loop, -1, axis=0) for loop in flat])
     keep = np.abs(a[:, 1] - b[:, 1]) > 1e-9
     a, b = a[keep], b[keep]
     slope = (b[:, 0] - a[:, 0]) / (b[:, 1] - a[:, 1])
+    rise = (b[:, 2] - a[:, 2]) / (b[:, 1] - a[:, 1])
 
     levels = [a[:, 1], b[:, 1]]
     # Where two edges cross.
@@ -145,7 +147,10 @@ def add_fill(sheet, mobject):
             winding += 1 if b[left, 1] > a[left, 1] else -1
             if winding:
                 corners = [
-                    middle + (offset[e] + slope[e] * level) * x_axis + level * y_axis
+                    middle
+                    + (offset[e] + slope[e] * level) * x_axis
+                    + level * y_axis
+                    + (a[e, 2] + rise[e] * (level - a[e, 1])) * axes[2]
                     for e, level in (
                         (left, bottom),
                         (right, bottom),
