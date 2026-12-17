@@ -8,13 +8,16 @@ from hypothesis import example, given
 from hypothesis import strategies as st
 
 from manimvtk import (
+    RED,
     RIGHT,
     UP,
     Circle,
     Dot,
     FadeOut,
+    Group,
     ManimColor,
     MovingCameraScene,
+    PointCloudDot,
     Scene,
     Sphere,
     Square,
@@ -126,6 +129,35 @@ def test_every_visible_object_once_in_order(export_scene, things):
     assert found == sorted(shown, key=lambda i: (things[i][0], things[i][1], i))
     if scene.view is not None:
         assert [item["file"] for item in scene.objects()] == scene.files
+
+
+KINDS = {
+    "plain group": (lambda: Group(Circle(color=RED), Group(Square())), 2),
+    "point cloud": (lambda: PointCloudDot(radius=0.5, color=RED), 1),
+    "points in a group": (lambda: Group(PointCloudDot(radius=0.5), Square()), 2),
+}
+
+
+@pytest.mark.promise("FILE-2")
+@pytest.mark.parametrize("name", KINDS)
+def test_every_kind_of_object_is_listed(export_scene, name):
+    make, parts = KINDS[name]
+    _, entry = export_scene(scene_with(lambda: ValueTracker(1), make))
+    scene = oracles.open_scene(entry)
+    assert len(scene.files) == 1
+    data = oracles.read_polydata(entry.parent / scene.files[0])
+    drawn = data.GetNumberOfLines() + (data.GetNumberOfVerts() > 0)
+    assert drawn == parts, "part of it cannot be seen"
+    assert data.GetPointData().GetArray("Colors") is not None
+    assert data.GetBounds()[:4] == pytest.approx(
+        np.ravel(
+            [
+                [make().get_left()[0], make().get_right()[0]],
+                [make().get_bottom()[1], make().get_top()[1]],
+            ]
+        ),
+        abs=0.01,
+    )
 
 
 # FILE-3: no leftovers
@@ -291,9 +323,16 @@ def test_facing_labels_are_marked(export_scene, spot, own_center):
 @pytest.mark.promise("VIEW-4")
 @given(color=colors)
 @example(color=ManimColor("#123456"))
-def test_background_color(export_scene, color):
-    with tempconfig({"background_color": color}):
-        _, entry = export_scene(scene_with(Dot))
+@pytest.mark.parametrize("where", ["config", "camera"])
+def test_background_color(export_scene, color, where):
+    class Example(Scene):
+        def construct(self):
+            if where == "camera":
+                self.camera.background_color = color
+            self.add(Dot())
+
+    with tempconfig({"background_color": color} if where == "config" else {}):
+        _, entry = export_scene(Example)
     view = oracles.open_scene(entry).view
     assert view is not None, "there is no scene.json"
     np.testing.assert_allclose(view["background"], color.to_rgb(), atol=1e-3)

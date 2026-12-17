@@ -53,8 +53,8 @@ Export your scenes to industry-standard VTK formats:
     ```
     
     **Output:**
-    - Single mobject → `.vtp` (VTK PolyData)
-    - Multiple mobjects → `.vtm` (VTK MultiBlock)
+    - `.vtm` entry file (VTK MultiBlock), with one `.vtp` per object
+    - `scene.json` with the camera, background and pinned objects
   </Tab>
 
   <Tab title="Time Series Export">
@@ -189,7 +189,7 @@ manimvtk -pqh scene.py MyScene --renderer vtk --vtk-export
 
 **Output:**
 1. `MyScene.mp4` - Video animation
-2. `MyScene_final.vtp` - VTK export of final frame
+2. `MyScene_final.vtm` - VTK export of final frame
 
 ### Scientific Visualization Workflow
 
@@ -279,7 +279,7 @@ Embed in web applications using vtk.js for interactive 3D visualization.
 import pyvista as pv
 
 # Load exported VTK file
-mesh = pv.read('media/vtk/MyScene/MyScene_final.vtp')
+mesh = pv.read('media/vtk/MyScene/MyScene_final.vtm')
 
 # Visualize in PyVista
 mesh.plot()

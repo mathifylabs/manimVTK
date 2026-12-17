@@ -114,8 +114,11 @@ This produces:
 
 Exports the final scene state to VTK format:
 
-- Single mobject: `.vtp` (PolyData)
-- Multiple mobjects: `.vtm` (MultiBlock)
+- `MyScene_final.vtm`: the entry file. Open this one. It lists all objects of the scene.
+- `MyScene_final/`: one `.vtp` file (PolyData) for each visible object
+- `scene.json`: the camera, the background, and which objects are pinned to the screen
+
+See [the export guide](docs/vtk/export.mdx) for the layout of `scene.json`.
 
 ### Time Series Export (`--vtk-time-series`)
 

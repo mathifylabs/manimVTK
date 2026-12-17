@@ -9,13 +9,22 @@ to various VTK file formats including:
 
 from __future__ import annotations
 
+import json
+import re
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
+from .scene_view import (
+    VIEW_VERSION,
+    describe_view,
+    mobjects_in_drawing_order,
+    split_by_role,
+)
 from .vtk_mobject_adapter import mobject_to_vtk_polydata
 
 if TYPE_CHECKING:
     from manimvtk.mobject.mobject import Mobject
+    from manimvtk.scene.scene import Scene
 
 __all__ = ["VTKExporter"]
 
@@ -32,11 +41,18 @@ def _get_vtk():
         ) from e
 
 
+def _remove_numbered(folder: Path, stem: str) -> None:
+    """Remove ``<stem>_<number>.vtp`` files from a folder."""
+    for path in folder.glob("*.vtp"):
+        if re.fullmatch(rf"{re.escape(stem)}_\d+", path.stem):
+            path.unlink()
+
+
 class VTKExporter:
     """Export Manim scenes and mobjects to VTK file formats.
 
     This exporter supports:
-    - Static export: Single .vtp file with all mobjects
+    - Static export: a .vtm file with one .vtp file per mobject, and a scene.json
     - Time series export: .pvd file with frame-by-frame .vtp files
 
     Parameters
@@ -90,64 +106,97 @@ class VTKExporter:
 
         return filepath
 
+    def export_scene(self, scene: Scene) -> Path:
+        """Export the current state of a scene, with its camera.
+
+        Parameters
+        ----------
+        scene : Scene
+            The scene to export.
+
+        Returns
+        -------
+        Path
+            Path to the entry file. See :meth:`export_scene_static`.
+        """
+        return self.export_scene_static(
+            mobjects_in_drawing_order(scene), camera=scene.renderer.camera
+        )
+
     def export_scene_static(
-        self, mobjects: list[Mobject], filename: str | None = None
+        self,
+        mobjects: list[Mobject],
+        filename: str | Path | None = None,
+        camera: Any = None,
     ) -> Path:
-        """Export all mobjects in a scene to a single .vtp or .vtm file.
+        """Export mobjects to a .vtm file and describe the view in ``scene.json``.
+
+        The .vtm file is the entry file. It lists one .vtp file for each visible mobject,
+        in order, and exists even if there are none. ``scene.json`` adds what VTK files
+        cannot hold: the camera, the background, and which objects are pinned to the
+        screen or always face the viewer.
+
+        Files of an earlier export with the same name are replaced.
 
         Parameters
         ----------
         mobjects : list[Mobject]
             List of mobjects to export.
         filename : str, optional
-            Output filename. If None, uses scene_name.
+            Name of the entry file. If None, uses ``<scene_name>_final.vtm``.
+        camera : Camera, optional
+            The camera of the scene. If None, uses Manim's default view.
 
         Returns
         -------
         Path
-            Path to the exported file.
+            Path to the entry file.
         """
         vtk = _get_vtk()
 
-        if filename is None:
-            filename = f"{self.scene_name}_final.vtm"
+        stem = Path(filename or f"{self.scene_name}_final").name
+        stem = stem.removesuffix(".vtm").removesuffix(".vtp")
+        filepath = self.output_dir / f"{stem}.vtm"
+        self._remove_old_export(stem)
 
-        if len(mobjects) == 0:
-            # Empty scene
-            filepath = self.output_dir / filename.replace(".vtm", ".vtp")
-            polydata = vtk.vtkPolyData()
-            writer = vtk.vtkXMLPolyDataWriter()
-            writer.SetFileName(str(filepath))
-            writer.SetInputData(polydata)
-            writer.Write()
-            return filepath
-
-        if len(mobjects) == 1:
-            # Single mobject - use .vtp
-            return self.export_mobject(mobjects[0], filename.replace(".vtm", ".vtp"))
-
-        # Multiple mobjects - use MultiBlock
+        objects: list[dict[str, Any]] = []
         multiblock = vtk.vtkMultiBlockDataSet()
-        multiblock.SetNumberOfBlocks(len(mobjects))
-
-        for i, mobj in enumerate(mobjects):
-            polydata = mobject_to_vtk_polydata(mobj)
-            multiblock.SetBlock(i, polydata)
-            multiblock.GetMetaData(i).Set(
-                vtk.vtkCompositeDataSet.NAME(), mobj.__class__.__name__
-            )
-
-        if not filename.endswith(".vtm"):
-            filename = f"{filename}.vtm"
-
-        filepath = self.output_dir / filename
+        for mobject in mobjects:
+            for part, role in split_by_role(mobject, camera):
+                polydata = mobject_to_vtk_polydata(part)
+                if polydata.GetNumberOfPoints() == 0:
+                    continue
+                index, name = len(objects), mobject.__class__.__name__
+                multiblock.SetBlock(index, polydata)
+                multiblock.GetMetaData(index).Set(vtk.vtkCompositeDataSet.NAME(), name)
+                # The writer below chooses this file name.
+                file = f"{stem}/{stem}_{index}.vtp"
+                objects.append({"file": file, "name": name, **role})
 
         writer = vtk.vtkXMLMultiBlockDataWriter()
         writer.SetFileName(str(filepath))
         writer.SetInputData(multiblock)
         writer.Write()
 
+        view = {
+            "version": VIEW_VERSION,
+            "scene": self.scene_name,
+            "file": filepath.name,
+            **describe_view(camera),
+            "objects": objects,
+        }
+        (self.output_dir / "scene.json").write_text(json.dumps(view, indent=2))
         return filepath
+
+    def _remove_old_export(self, stem: str) -> None:
+        """Remove the files of an earlier static export, and nothing else."""
+        for old in (f"{stem}.vtm", f"{stem}.vtp"):
+            (self.output_dir / old).unlink(missing_ok=True)
+        folder = self.output_dir / stem
+        if folder.is_dir():
+            _remove_numbered(folder, stem)
+            if not any(folder.iterdir()):
+                folder.rmdir()
 
     def export_frame(
         self, mobjects: list[Mobject], time: float, frame_number: int | None = None
@@ -169,6 +218,10 @@ class VTKExporter:
             Path to the exported file.
         """
         vtk = _get_vtk()
+
+        if not self.frame_files:
+            # The first frame replaces the frames of an earlier export.
+            _remove_numbered(self.output_dir, self.scene_name)
 
         if frame_number is None:
             frame_number = self.frame_count
@@ -287,8 +340,6 @@ class VTKExporter:
 
         # For now, export as JSON-friendly format
         # Full vtk.js export would require additional tooling
-        import json
-
         scene_data = {
             "type": "vtkjs_scene",
             "version": "1.0",

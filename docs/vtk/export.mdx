@@ -22,8 +22,11 @@ manimvtk -pqh scene.py MyScene --vtk-export
 ```
 
 **Output formats:**
-- Single mobject → `.vtp` (VTK PolyData)
-- Multiple mobjects → `.vtm` (VTK MultiBlock Dataset)
+- `MyScene_final.vtm` - The entry file. It lists every visible object once, in drawing order, and exists even if the scene is empty.
+- `MyScene_final/` - One `.vtp` file per object
+- `scene.json` - The [view](#the-view-scene-json)
+
+Exporting again replaces these files.
 
 ### Time Series Export (All Frames)
 
@@ -64,7 +67,7 @@ In ParaView, you can turn lines into tubes with the **Tube** filter: set **Vary 
 Used for single objects with points, lines, and polygons.
 
 **When created:**
-- Scene contains a single mobject
+- Once for each visible object of a scene
 - Explicitly exporting one mobject
 
 **Structure:**
@@ -84,24 +87,20 @@ Used for single objects with points, lines, and polygons.
 
 **Example output:**
 ```
-media/vtk/MyScene/
-└── MyScene_final.vtp
+media/vtk/MyScene/MyScene_final/
+└── MyScene_final_0.vtp
 ```
 
 ### VTK MultiBlock (.vtm)
 
-Used for scenes with multiple objects.
-
-**When created:**
-- Scene contains multiple mobjects
-- Complex hierarchical structures
+The entry file of every exported scene, with one object, many or none.
 
 **Structure:**
 ```xml
 <VTKFile type="vtkMultiBlockDataSet">
   <vtkMultiBlockDataSet>
-    <DataSet index="0" file="Circle_0.vtp"/>
-    <DataSet index="1" file="Square_1.vtp"/>
+    <DataSet index="0" name="Circle" file="MyScene_final/MyScene_final_0.vtp"/>
+    <DataSet index="1" name="Square" file="MyScene_final/MyScene_final_1.vtp"/>
   </vtkMultiBlockDataSet>
 </VTKFile>
 ```
@@ -110,9 +109,50 @@ Used for scenes with multiple objects.
 ```
 media/vtk/MyScene/
 ├── MyScene_final.vtm
-├── Circle_0.vtp
-└── Square_1.vtp
+├── MyScene_final/
+│   ├── MyScene_final_0.vtp
+│   └── MyScene_final_1.vtp
+└── scene.json
 ```
+
+### The view (scene.json)
+
+VTK files hold geometry only. `scene.json` tells a viewer how to show it:
+
+```json
+{
+  "version": 1,
+  "scene": "MyScene",
+  "file": "MyScene_final.vtm",
+  "background": [0.0, 0.0, 0.0],
+  "frame": [14.22, 8.0],
+  "camera": {
+    "projection": "perspective",
+    "position": [13.89, -11.65, 8.45],
+    "focalPoint": [0.0, 0.0, 0.0],
+    "viewUp": [-0.32, 0.27, 0.91],
+    "viewAngle": 22.62,
+    "parallelScale": 4.0,
+    "windowCenter": [0.0, 0.0]
+  },
+  "screen": { "center": [0.0, 0.0] },
+  "objects": [
+    { "file": "MyScene_final/MyScene_final_0.vtp", "name": "Torus", "space": "world" },
+    { "file": "MyScene_final/MyScene_final_1.vtp", "name": "Text", "space": "screen" },
+    { "file": "MyScene_final/MyScene_final_2.vtp", "name": "Text", "space": "billboard", "center": [3.2, 0.0, 1.0] }
+  ]
+}
+```
+
+- `version` increases when the layout changes in an incompatible way.
+- `background` is red, green and blue from 0 to 1. `frame` is the width and height of the picture in scene units.
+- `camera` uses the terms of `vtkCamera`, in VTK and in vtk.js. `viewAngle` is the vertical angle in degrees and applies to `perspective`. `parallelScale` applies to `parallel`.
+- `space` is the role of an object:
+  - `world`: part of the scene.
+  - `screen`: pinned with `add_fixed_in_frame_mobjects`. Draw it on top, with a parallel camera that looks at `screen.center` and shows the whole `frame`.
+  - `billboard`: added with `add_fixed_orientation_mobjects`. Turn it around its `center` so that it faces the camera.
+
+Images are not exported. The `exponential_projection` option of the 3D camera is not supported.
 
 ## Basic Examples
 
@@ -132,7 +172,7 @@ class CircleExport(Scene):
 manimvtk -pql scene.py CircleExport --vtk-export
 ```
 
-**Output:** `media/vtk/CircleExport/CircleExport_final.vtp`
+**Output:** `media/vtk/CircleExport/CircleExport_final.vtm`
 
 ### Export Multiple Objects
 
@@ -161,9 +201,11 @@ manimvtk -pql scene.py MultipleShapes --vtk-export
 ```
 media/vtk/MultipleShapes/
 ├── MultipleShapes_final.vtm
-├── Circle_0.vtp
-├── Square_1.vtp
-└── Triangle_2.vtp
+├── MultipleShapes_final/
+│   ├── MultipleShapes_final_0.vtp   # Circle
+│   ├── MultipleShapes_final_1.vtp   # Square
+│   └── MultipleShapes_final_2.vtp   # Triangle
+└── scene.json
 ```
 
 ### Export 3D Surfaces
@@ -209,8 +251,9 @@ media/
 │           └── MyScene.mp4
 └── vtk/
     └── MyScene/
-        ├── MyScene_final.vtp
-        └── MyScene_final.vtm
+        ├── MyScene_final.vtm
+        ├── MyScene_final/
+        └── scene.json
 ```
 
 ## Programmatic Export
@@ -235,8 +278,8 @@ class ProgrammaticExport(Scene):
         # Export single mobject
         exporter.export_mobject(circle, filename="circle.vtp")
         
-        # Export scene (all mobjects)
-        exporter.export_scene_static(self.mobjects)
+        # Export the whole scene, with its camera
+        exporter.export_scene(self)
 ```
 
 ## Data Preservation
@@ -340,7 +383,7 @@ See [Vector Fields](/api-reference/vtk/vector-fields) for details.
 import pyvista as pv
 
 # Load exported file
-mesh = pv.read('media/vtk/MyScene/MyScene_final.vtp')
+mesh = pv.read('media/vtk/MyScene/MyScene_final.vtm')
 
 # Visualize
 mesh.plot(
@@ -359,7 +402,8 @@ mesh.plot(jupyter_backend='trame')
 import vtkXMLPolyDataReader from '@kitware/vtk.js/IO/XML/XMLPolyDataReader';
 
 const reader = vtkXMLPolyDataReader.newInstance();
-reader.setUrl('MyScene_final.vtp');
+// One object. scene.json lists them all, with their roles and the camera.
+reader.setUrl('MyScene_final/MyScene_final_0.vtp');
 reader.loadData().then(() => {
   const polydata = reader.getOutputData();
   // Render with vtk.js

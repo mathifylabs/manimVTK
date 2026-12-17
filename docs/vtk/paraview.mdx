@@ -28,7 +28,7 @@ manimvtk -pqh scene.py MyScene --vtk-export
 1. Launch ParaView
 2. **File → Open**
 3. Navigate to `media/vtk/MyScene/`
-4. Select `MyScene_final.vtp` or `MyScene_final.vtm`
+4. Select `MyScene_final.vtm`
 5. Click **"Open"**
 6. Click **"Apply"** in Properties panel
 
@@ -263,7 +263,7 @@ Automate ParaView with Python:
 from paraview.simple import *
 
 # Load VTK file
-reader = XMLPolyDataReader(FileName='MyScene_final.vtp')
+reader = XMLMultiBlockDataReader(FileName=['MyScene_final.vtm'])
 Show(reader)
 
 # Apply filter

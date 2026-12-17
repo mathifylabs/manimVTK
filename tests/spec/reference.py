@@ -13,7 +13,7 @@ import shutil
 import numpy as np
 import vtk
 
-from manimvtk import Surface, config
+from manimvtk import ManimColor, PMobject, Surface, VMobject, config
 
 THICKNESS = 0.01  # Scene units per unit of stroke width.
 
@@ -25,6 +25,7 @@ class Sheet:
         self.points = vtk.vtkPoints()
         self.faces = vtk.vtkCellArray()
         self.lines = vtk.vtkCellArray()
+        self.dots = vtk.vtkCellArray()
         self.colors = vtk.vtkUnsignedCharArray()
         self.colors.SetNumberOfComponents(4)
         self.colors.SetName("Colors")
@@ -52,6 +53,7 @@ class Sheet:
         result.SetPoints(self.points)
         result.SetPolys(self.faces)
         result.SetLines(self.lines)
+        result.SetVerts(self.dots)
         result.GetPointData().SetScalars(self.colors)
         result.GetPointData().AddArray(self.widths)
         return result
@@ -214,7 +216,10 @@ def reference_polydata(mobject):
         if isinstance(part, Surface):
             add_surface(sheet, part)
             return
-        if len(part.points) >= 4:
+        if isinstance(part, PMobject):
+            for dot, color in zip(part.points, part.rgbas):
+                sheet._add(sheet.dots, [dot], [color])
+        elif isinstance(part, VMobject) and len(part.points) >= 4:
             add_outline(sheet, part, background=True)
             if part.get_fill_rgbas()[:, 3].max() > 0:
                 add_fill(sheet, part)
@@ -315,7 +320,7 @@ def export_scene(scene, folder):
     center = camera.frame_center
     view = {
         "version": 1,
-        "background": [*map(float, config.background_color.to_rgb())],
+        "background": [*map(float, ManimColor(camera.background_color).to_rgb())],
         "frame": [camera.frame_width, camera.frame_height],
         "camera": view_of(camera),
         "screen": {"center": [float(center[0]), float(center[1])]},
