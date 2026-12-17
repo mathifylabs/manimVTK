@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import json
 import shutil
+import tempfile
+from pathlib import Path
 
 import numpy as np
 import vtk
@@ -327,3 +329,68 @@ def export_scene(scene, folder):
         "objects": blocks,
     }
     (folder / "scene.json").write_text(json.dumps(view, default=float))
+
+
+class AnimationWriter:
+    """Exports every frame from scratch and then removes the copies."""
+
+    def __init__(self, scene, folder):
+        self.scene, self.folder = scene, folder
+        self.frames, self.states, self.known, self.objects = [], [], {}, {}
+        shutil.rmtree(folder, ignore_errors=True)
+        (folder / "shared").mkdir(parents=True)
+        writer = scene.renderer.file_writer
+        write_frame = writer.write_frame
+
+        def spy(frame, num_frames=1):
+            self.capture(num_frames)
+            write_frame(frame, num_frames=num_frames)
+
+        writer.write_frame = spy
+
+    def capture(self, count):
+        with tempfile.TemporaryDirectory() as name:
+            whole = Path(name)
+            export_scene(self.scene, whole)
+            state = json.loads((whole / "scene.json").read_text())
+            for item in state["objects"]:
+                data = (whole / item["file"]).read_bytes()
+                if data not in self.objects:
+                    self.objects[data] = f"shared/{len(self.objects)}.vtp"
+                    (self.folder / self.objects[data]).write_bytes(data)
+                item["file"] = self.objects[data]
+        key = json.dumps(state)
+        if key not in self.known:
+            self.known[key] = len(self.states)
+            state["file"] = f"state{len(self.states)}.vtm"
+            listed = "".join(
+                f'<DataSet index="{i}" file="{item["file"]}"/>'
+                for i, item in enumerate(state["objects"])
+            )
+            (self.folder / state["file"]).write_text(
+                '<VTKFile type="vtkMultiBlockDataSet" version="1.0">'
+                f"<vtkMultiBlockDataSet>{listed}</vtkMultiBlockDataSet></VTKFile>"
+            )
+            self.states.append(state)
+        self.frames += [self.known[key]] * count
+
+    def finish(self):
+        if not self.frames:
+            self.capture(1)
+        rate = config.frame_rate
+        frames = [{"time": i / rate, "state": s} for i, s in enumerate(self.frames)]
+        listed = "".join(
+            f'<DataSet timestep="{f["time"]}" file="{self.states[f["state"]]["file"]}"/>'
+            for f in frames
+        )
+        (self.folder / f"{type(self.scene).__name__}.pvd").write_text(
+            f'<VTKFile type="Collection"><Collection>{listed}</Collection></VTKFile>'
+        )
+        info = {
+            "version": 1,
+            "frameRate": rate,
+            "duration": len(frames) / rate,
+            "frames": frames,
+            "states": self.states,
+        }
+        (self.folder / "animation.json").write_text(json.dumps(info))

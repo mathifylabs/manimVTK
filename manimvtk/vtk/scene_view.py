@@ -6,6 +6,7 @@ them: the camera, the background and the role of each object.
 
 from __future__ import annotations
 
+from hashlib import blake2b
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -20,7 +21,12 @@ if TYPE_CHECKING:
     from manimvtk.mobject.mobject import Mobject
     from manimvtk.scene.scene import Scene
 
-__all__ = ["describe_view", "mobjects_in_drawing_order", "split_by_role"]
+__all__ = [
+    "describe_view",
+    "fingerprint",
+    "mobjects_in_drawing_order",
+    "split_by_role",
+]
 
 VIEW_VERSION = 1
 """Version of the layout of ``scene.json``. Increase it for incompatible changes."""
@@ -89,6 +95,34 @@ def split_by_role(
             description["center"] = _numbers(center_function())
         result.append((part, description))
     return result
+
+
+def fingerprint(mobject: Mobject) -> bytes:
+    """Return a value that only equal-looking mobjects share.
+
+    It covers everything that the export of a mobject depends on, and is much faster than
+    converting the mobject.
+    """
+    digest = blake2b(config.vtk_outlines.encode(), digest_size=16)
+    for member in mobject.get_family():
+        digest.update(f"{type(member).__name__}{len(member.points)}".encode())
+        digest.update(np.ascontiguousarray(member.points).tobytes())
+        for name in _APPEARANCE:
+            value = getattr(member, name, None)
+            if value is not None:
+                digest.update(name.encode() + np.asarray(value, dtype=float).tobytes())
+    return digest.digest()
+
+
+_APPEARANCE = (
+    "rgbas",
+    "fill_rgbas",
+    "stroke_rgbas",
+    "stroke_width",
+    "background_stroke_rgbas",
+    "background_stroke_width",
+    "sheen_direction",
+)
 
 
 def describe_view(camera: Any = None) -> dict[str, Any]:

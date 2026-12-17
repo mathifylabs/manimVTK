@@ -122,14 +122,13 @@ See [the export guide](docs/vtk/export.mdx) for the layout of `scene.json`.
 
 ### Time Series Export (`--vtk-time-series`)
 
-Exports frame-by-frame VTK files with a `.pvd` collection file:
+Exports every frame of the video, including pauses, with a `.pvd` collection file:
 
 ```
 media/vtk/MyScene/
-├── MyScene.pvd              # ParaView Data collection file
-├── MyScene_00000.vtp        # Frame 0
-├── MyScene_00001.vtp        # Frame 1
-├── ...
+├── MyScene.pvd              # ParaView Data collection file. Open this one
+├── animation.json           # Camera and objects of every frame, for other viewers
+├── MyScene_frames/          # The objects. What does not change is stored once
 └── MyScene_viewer.html      # Basic HTML viewer template
 ```
 

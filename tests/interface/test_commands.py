@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import io
 import shutil
 import sys
 from pathlib import Path
@@ -8,7 +9,7 @@ from unittest.mock import patch
 
 from click.testing import CliRunner
 
-from manimvtk import __version__, capture
+from manimvtk import __version__, capture, tempconfig
 from manimvtk.__main__ import main
 from manimvtk.cli.checkhealth.checks import HEALTH_CHECKS
 
@@ -151,3 +152,23 @@ def test_manim_init_scene(tmp_path):
         assert (Path(tmp_dir) / "main.py").exists()
         file_content = (Path(tmp_dir) / "main.py").read_text()
         assert "DefaultFileTestScene(Scene):" in file_content
+
+
+def test_update_notice_is_about_this_package(tmp_path):
+    """It must not send people to the original Manim."""
+    scene = tmp_path / "scene.py"
+    scene.write_text("from manimvtk import *\nclass Empty(Scene):\n    pass\n")
+    asked = []
+
+    def answer(request, timeout):
+        asked.append(request.full_url)
+        return io.BytesIO(b'{"info": {"version": "999.0"}}')
+
+    with (
+        patch("urllib.request.urlopen", answer),
+        patch("manimvtk.cli.render.commands.console.print") as output,
+        tempconfig({"notify_outdated_version": True, "media_dir": str(tmp_path)}),
+    ):
+        CliRunner().invoke(main, ["render", "-s", str(scene), "Empty"])
+    assert asked == ["https://pypi.org/pypi/manimvtk/json"]
+    assert "pip install -U manimvtk" in str(output.call_args_list)

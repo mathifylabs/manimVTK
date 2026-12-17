@@ -81,11 +81,13 @@ def take_pictures() -> dict[str, dict[str, str]]:
     from manimvtk.vtk.vtk_exporter import VTKExporter
     from tests.spec import oracles
     from tests.spec.pictures import (
+        ANIMATIONS,
         HEIGHT,
         SCENES,
         SHAPES,
         SURFACES,
         WIDTH,
+        animate_like_a_user,
         export_like_a_user,
         last_frame,
         photograph,
@@ -119,6 +121,20 @@ def take_pictures() -> dict[str, dict[str, str]]:
                 "manim": encode(last_frame(scene)),
                 "export": encode(opened),
             }
+        for name, scene_class in ANIMATIONS.items():
+            video, entry = animate_like_a_user(scene_class, folder)
+            filmed = oracles.video_frames(video)
+            for share in (0.4, 0.8):
+                index = int(share * len(filmed))
+                try:
+                    frame = oracles.open_animation(entry).frame(index)
+                    shown = oracles.scene_picture(frame, WIDTH, HEIGHT)
+                except (AssertionError, IndexError):
+                    shown = 0 * filmed[index]  # There is no such frame.
+                pictures[f"animation: {name.lower()}, frame {index + 1}"] = {
+                    "manim": encode(filmed[index]),
+                    "export": encode(shown),
+                }
     return pictures
 
 

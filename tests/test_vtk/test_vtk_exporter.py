@@ -22,8 +22,7 @@ class TestVTKExporterInitialization:
         """Test the initial state of the exporter."""
         exporter = VTKExporter(tmp_path, "TestScene")
 
-        assert exporter.frame_count == 0
-        assert exporter.frame_files == []
+        assert exporter.frames == []
 
 
 class TestExportMobject:
@@ -125,36 +124,32 @@ class TestExportTimeSeries:
         filepath = exporter.export_frame([circle], time=0.0)
 
         assert filepath.exists()
-        assert filepath.suffix == ".vtp"
+        assert filepath.suffix == ".vtm"
         assert "00000" in filepath.name
-        assert exporter.frame_count == 1
-        assert len(exporter.frame_files) == 1
+        assert len(exporter.frames) == 1
 
     def test_export_multiple_frames(self, tmp_path):
         """Test exporting multiple frames."""
         exporter = VTKExporter(tmp_path, "TimeSeriesScene")
         circle = Circle()
 
-        for i in range(5):
-            exporter.export_frame([circle], time=i * 0.1)
+        files = [
+            exporter.export_frame([circle.shift([1, 0, 0])], time=i * 0.1)
+            for i in range(5)
+        ]
 
-        assert exporter.frame_count == 5
-        assert len(exporter.frame_files) == 5
+        assert [time for time, _ in exporter.frames] == [i * 0.1 for i in range(5)]
+        assert len(set(files)) == 5
+        assert all(path.exists() for path in files)
 
-        # Check all frame files exist
-        for _time, filename in exporter.frame_files:
-            filepath = tmp_path / filename
-            assert filepath.exists()
-
-    def test_export_frame_with_explicit_number(self, tmp_path):
-        """Test exporting a frame with explicit frame number."""
+    def test_equal_frames_share_a_file(self, tmp_path):
+        """Test that a pause does not write the same thing again."""
         exporter = VTKExporter(tmp_path, "TimeSeriesScene")
-        circle = Circle()
 
-        filepath = exporter.export_frame([circle], time=0.5, frame_number=42)
+        files = [exporter.export_frame([Circle()], time=i) for i in range(3)]
 
-        assert filepath.exists()
-        assert "00042" in filepath.name
+        assert len(set(files)) == 1
+        assert len(list(tmp_path.rglob("*.vtp"))) == 1
 
 
 class TestWritePVD:
@@ -178,7 +173,7 @@ class TestWritePVD:
         circle = Circle()
 
         for i in range(3):
-            exporter.export_frame([circle], time=i * 0.1)
+            exporter.export_frame([circle.shift([1, 0, 0])], time=i * 0.1)
 
         pvd_path = exporter.write_pvd()
 
@@ -187,9 +182,9 @@ class TestWritePVD:
 
         # Check that all frame files are referenced
         assert "DataSet timestep" in content
-        assert "00000.vtp" in content
-        assert "00001.vtp" in content
-        assert "00002.vtp" in content
+        assert "00000.vtm" in content
+        assert "00001.vtm" in content
+        assert "00002.vtm" in content
 
     def test_write_pvd_with_custom_filename(self, tmp_path):
         """Test writing PVD with custom filename."""
@@ -221,8 +216,7 @@ class TestResetTimeSeries:
 
         exporter.reset_time_series()
 
-        assert exporter.frame_count == 0
-        assert exporter.frame_files == []
+        assert exporter.frames == []
 
 
 class TestExportToVTKJS:
@@ -404,7 +398,7 @@ class TestVGroupExport:
 
         pvd_path = exporter.write_pvd()
         assert pvd_path.exists()
-        assert "TimeSeriesVGroup_00000.vtp" in pvd_path.read_text()
+        assert "TimeSeriesVGroup_00000.vtm" in pvd_path.read_text()
 
     def test_export_empty_vgroup(self, tmp_path):
         """Test exporting an empty VGroup doesn't crash."""
@@ -426,19 +420,27 @@ class TestExportingFramesAgain:
         for count in (5, 2):
             exporter = VTKExporter(tmp_path, "Again")
             for i in range(count):
-                exporter.export_frame([Circle()], time=i)
-        assert sorted(p.name for p in tmp_path.glob("*.vtp")) == [
-            "Again_00000.vtp",
-            "Again_00001.vtp",
+                exporter.export_frame([Circle().shift([i, 0, 0])], time=i)
+        assert len(list(tmp_path.rglob("*.vtp"))) == 2
+        assert sorted(path.name for path in tmp_path.rglob("*.vtm")) == [
+            "Again_00000.vtm",
+            "Again_00001.vtm",
         ]
+
+    def test_frames_of_older_versions_are_removed(self, tmp_path):
+        for name in ("Again_00000.vtp", "Again_00001.vtp", "Again_notes.vtp"):
+            (tmp_path / name).write_text("old")
+        VTKExporter(tmp_path, "Again").export_frame([Circle()], time=0)
+        assert [path.name for path in tmp_path.glob("*.vtp")] == ["Again_notes.vtp"]
 
     def test_helpers_do_not_remove_colors(self, tmp_path):
         from manimvtk import ValueTracker
 
-        frame = VTKExporter(tmp_path, "Helper").export_frame(
+        VTKExporter(tmp_path, "Helper").export_frame(
             [Circle(), ValueTracker(1)], time=0
         )
-        assert 'Name="Colors"' in frame.read_text()
+        (circle,) = tmp_path.rglob("*.vtp")
+        assert 'Name="Colors"' in circle.read_text()
 
 
 def test_images_cause_a_warning(manim_caplog):

@@ -1,5 +1,14 @@
 # The referee: one pinned environment whose test verdict counts, locally and in CI.
 # It holds dependencies only. The source is mounted at run time (see scripts/referee.sh).
+
+# The list of dependencies without the version of manimvtk itself. Otherwise a new version
+# number alone would install everything again.
+FROM python:3.12-slim-trixie AS dependencies
+WORKDIR /deps
+COPY pyproject.toml uv.lock ./
+RUN sed -i '0,/^version = /s/^version = .*/version = "0"/' pyproject.toml \
+    && sed -i '/^name = "manimvtk"$/{n;s/^version = .*/version = "0"/}' uv.lock
+
 FROM python:3.12-slim-trixie
 
 # Skip manuals: they are most of the size of a LaTeX installation.
@@ -21,7 +30,7 @@ COPY --from=ghcr.io/astral-sh/uv:0.9.17 /uv /usr/local/bin/uv
 ENV UV_PROJECT_ENVIRONMENT=/opt/venv UV_LINK_MODE=copy LIBGL_ALWAYS_SOFTWARE=1 \
     PATH=/opt/venv/bin:$PATH PYTHONIOENCODING=utf8 MANIMVTK_REFEREE=1
 WORKDIR /deps
-COPY pyproject.toml uv.lock ./
+COPY --from=dependencies /deps/ ./
 RUN uv sync --frozen --no-cache --no-install-project --extra vtk --extra scientific --extra jupyterlab \
     && uv pip install --no-cache --python /opt/venv/bin/python hatchling editables
 WORKDIR /work

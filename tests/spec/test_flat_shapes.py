@@ -38,7 +38,7 @@ from manimvtk import (
 )
 
 from . import oracles
-from .pictures import SHAPES, photograph
+from .pictures import SHAPES, compare, photograph
 from .strategies import Piece, Plate, colors, number, plates
 
 TWO_SQUARES = Plate((Piece(False, 0.5, 0.0), Piece(False, 0.5, 0.0)))
@@ -372,8 +372,7 @@ def test_grouping_a_shape_changes_nothing(export, plate, outlines):
 @pytest.mark.parametrize("outlines", ["lines", "tubes"])
 def test_shape_matches_manim(export, name, outlines):
     drawn, exported = photograph(export, SHAPES[name], outlines)
-    assert oracles.overlap(drawn, exported) > 0.98
-    assert oracles.color_difference(drawn, exported) < 10
+    compare(drawn, exported, f"{name} {outlines}", 0.98, 10)
 
 
 FORMULAS = {
@@ -389,5 +388,4 @@ def test_formula_matches_manim(export, name):
     drawn, exported = photograph(export, lambda: MathTex(FORMULAS[name], font_size=110))
     assert (drawn.max(axis=2) > 40).any(), "Manim drew nothing"
     # Formulas have hairlines of about one pixel, where soft edges differ more.
-    assert oracles.overlap(drawn, exported) > 0.95
-    assert oracles.color_difference(drawn, exported) < 10
+    compare(drawn, exported, f"formula {name}", 0.95, 10)

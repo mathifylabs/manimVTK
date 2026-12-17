@@ -12,7 +12,7 @@ from manimvtk import PI, Cone, Cylinder, Sphere, Surface, Torus, VGroup
 from manimvtk.vtk import vtk_mobject_adapter
 
 from . import oracles
-from .pictures import SURFACES, photograph
+from .pictures import SURFACES, compare, photograph
 from .strategies import Sheet, colors, flat_sheets, number, sheets
 
 SIMPLE = Sheet((0.0, 1.0), (0.0, 1.0), (1, 1))
@@ -223,5 +223,4 @@ def test_grouping_does_not_change_the_export(export, sheet):
 @pytest.mark.parametrize("name", SURFACES)
 def test_picture_matches_manim(export, name):
     drawn, exported = photograph(export, SURFACES[name])
-    assert oracles.overlap(drawn, exported) > 0.97
-    assert oracles.color_difference(drawn, exported) < 8
+    compare(drawn, exported, name, 0.97, 8)

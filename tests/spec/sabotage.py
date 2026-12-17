@@ -191,4 +191,96 @@ SCENE = {
     ),
 }
 
-NAMES = [*EXPORT, *DATA, *SCENE]
+
+def _edit_frames(edit):
+    """Corrupt the list of frames, in the .pvd file and in animation.json."""
+
+    def corrupt(entry):
+        if not entry.exists():
+            return
+        tree = ElementTree.parse(entry)
+        parent = tree.getroot()[0]
+        blocks = list(parent)
+        for block in blocks:
+            parent.remove(block)
+        times = [block.get("timestep") for block in blocks]
+        order = edit(list(range(len(blocks))))
+        for at, index in zip(times, order):
+            block = ElementTree.SubElement(parent, "DataSet", blocks[index].attrib)
+            block.set("timestep", at)
+        tree.write(entry)
+
+        def same(info):
+            frames = info["frames"]
+            states = [frames[index]["state"] for index in order]
+            info["frames"] = [
+                {**frame, "state": state} for frame, state in zip(frames, states)
+            ]
+
+        _edit_animation(same)(entry)
+
+    return corrupt
+
+
+def _edit_animation(edit):
+    def corrupt(entry):
+        path = entry.parent / "animation.json"
+        if path.exists():
+            info = json.loads(path.read_text())
+            edit(info)
+            path.write_text(json.dumps(info))
+
+    return corrupt
+
+
+def _without_pauses(entry):
+    if entry.exists():
+        files = [b.get("file") for b in ElementTree.parse(entry).getroot()[0]]
+        keep = [i for i, f in enumerate(files) if i == 0 or f != files[i - 1]]
+        _edit_frames(lambda frames: keep)(entry)
+
+
+def _late(entry):
+    if entry.exists():
+        tree = ElementTree.parse(entry)
+        for block in tree.getroot()[0]:
+            block.set("timestep", str(float(block.get("timestep")) + 0.1))
+        tree.write(entry)
+
+
+def _frozen_camera(info):
+    for state in info["states"]:
+        state["camera"] = info["states"][0]["camera"]
+
+
+def _nothing_shared(entry):
+    def edit(info):
+        for number, state in enumerate(info["states"]):
+            for item in state["objects"]:
+                old = entry.parent / item["file"]
+                new = old.with_name(f"{number}_{old.name}")
+                shutil.copy(old, new)
+                item["file"] = new.relative_to(entry.parent).as_posix()
+
+    _edit_animation(edit)(entry)
+
+
+def _all_in_world_in_frames(info):
+    for state in info["states"]:
+        _all_in_world(state)
+
+
+# These act on the finished files of an animation.
+ANIMATION = {
+    "only the last frame": _edit_frames(lambda frames: frames[-1:]),
+    "last frame missing": _edit_frames(lambda frames: frames[:-1]),
+    "pauses left out": _without_pauses,
+    "animation backwards": _edit_frames(lambda frames: frames[::-1]),
+    "pictures three frames late": _edit_frames(lambda frames: [0] * 3 + frames[:-3]),
+    "times one frame late": _late,
+    "camera does not move": _edit_animation(_frozen_camera),
+    "pins not marked in frames": _edit_animation(_all_in_world_in_frames),
+    "every frame stores everything": _nothing_shared,
+}
+
+NAMES = [*EXPORT, *DATA, *SCENE, *ANIMATION]

@@ -1,0 +1,40 @@
+# Changelog
+
+## 0.20.0
+
+This release rebuilds the VTK export. Files from earlier versions had missing faces, filled holes and lost outlines, so export your scenes again.
+
+### Changed files
+
+- Every export has the entry file `<Scene>_final.vtm`. A scene with a single object used to write only `<Scene>_final.vtp`.
+- The time series has a new layout: `<Scene>.pvd` lists every frame, and the objects are in `<Scene>_frames/`.
+- `scene.json` and `animation.json` are new. They hold the camera, the background, and which objects are pinned to the screen or always face the viewer.
+- Surfaces have 4 points per patch instead of 16. All files have a `LineWidth` array.
+
+### Fixed
+
+- Surfaces have no holes, and keep the color and opacity of each patch.
+- Curves are smooth, and holes in rings and letters stay open.
+- Outlines, arrow tips, gradients and all children of a shape are exported.
+- Plain groups and point clouds are exported.
+- Foreground objects are exported once instead of twice.
+- The time series has every frame of the video, including pauses, with the Cairo and VTK renderers.
+- VTK video applies transparency once instead of twice.
+- The notice about new versions refers to `manimvtk` instead of the original Manim.
+- `Cutout` works with NumPy versions that removed `np.trapz`.
+
+### Added
+
+- `--vtk-outlines lines` or `tubes` chooses how outlines are exported.
+- `VTKExporter.export_scene(scene)` exports a scene with its camera.
+
+### Changed in the Python API
+
+- `VTKExporter.export_scene_static` always returns the path of a `.vtm` file.
+- `VTKExporter.export_frame` takes a camera instead of a frame number, and returns the path of a `.vtm` file.
+
+### Known limits
+
+- Images are not exported, and the OpenGL renderer is not supported. Both cause a warning.
+- The grid lines between the patches of a surface are not exported.
+- `--renderer vtk` leaves objects that do not move out of the video. The exported files are not affected.

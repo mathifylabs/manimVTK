@@ -13,10 +13,14 @@ import json
 import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from xml.etree import ElementTree
+
+from manimvtk import config
 
 from .scene_view import (
     VIEW_VERSION,
     describe_view,
+    fingerprint,
     mobjects_in_drawing_order,
     split_by_role,
 )
@@ -48,12 +52,30 @@ def _remove_numbered(folder: Path, stem: str) -> None:
             path.unlink()
 
 
+def _write_xml(path: Path, root: ElementTree.Element) -> None:
+    ElementTree.indent(root)
+    ElementTree.ElementTree(root).write(path, encoding="utf-8", xml_declaration=True)
+
+
+def _write_vtm(path: Path, objects: list[dict[str, Any]], folder: str) -> None:
+    """Write a .vtm file that lists existing .vtp files."""
+    root = ElementTree.Element("VTKFile", type="vtkMultiBlockDataSet", version="1.0")
+    blocks = ElementTree.SubElement(root, "vtkMultiBlockDataSet")
+    for index, item in enumerate(objects):
+        file = item["file"].removeprefix(f"{folder}/")
+        ElementTree.SubElement(
+            blocks, "DataSet", index=str(index), name=item["name"], file=file
+        )
+    _write_xml(path, root)
+
+
 class VTKExporter:
     """Export Manim scenes and mobjects to VTK file formats.
 
     This exporter supports:
     - Static export: a .vtm file with one .vtp file per mobject, and a scene.json
-    - Time series export: .pvd file with frame-by-frame .vtp files
+    - Time series export: a .pvd file with every frame of the video, and an
+      animation.json
 
     Parameters
     ----------
@@ -68,9 +90,7 @@ class VTKExporter:
         self.scene_name = scene_name
         self.output_dir.mkdir(parents=True, exist_ok=True)
 
-        # For time series export
-        self.frame_count = 0
-        self.frame_files: list[tuple[float, str]] = []
+        self.reset_time_series()
 
     def export_mobject(self, mobj: Mobject, filename: str | None = None) -> Path:
         """Export a single mobject to a .vtp file.
@@ -198,10 +218,38 @@ class VTKExporter:
             if not any(folder.iterdir()):
                 folder.rmdir()
 
+    def record(self, scene: Scene) -> None:
+        """Export every frame of the video while a scene renders.
+
+        Call this before rendering and :meth:`finish_recording` afterwards.
+        """
+        self.reset_time_series()
+        frame_rate = config.frame_rate
+
+        def add(count: int) -> None:
+            mobjects = mobjects_in_drawing_order(scene)
+            state = self._add_state(mobjects, scene.renderer.camera)
+            for _ in range(count):
+                self.frames.append((len(self.frames) / frame_rate, state))
+
+        # Manim skips animations that it finds in its cache, and then has no frames.
+        config.disable_caching = True
+        scene.renderer.file_writer.frame_listeners.append(add)
+
+    def finish_recording(self, scene: Scene) -> Path:
+        """Write the list of recorded frames. A scene without any gets one frame."""
+        if not self.frames:
+            self.export_frame(
+                mobjects_in_drawing_order(scene), 0.0, scene.renderer.camera
+            )
+        return self.write_pvd()
+
     def export_frame(
-        self, mobjects: list[Mobject], time: float, frame_number: int | None = None
+        self, mobjects: list[Mobject], time: float, camera: Any = None
     ) -> Path:
-        """Export a single frame of an animation to a .vtp file.
+        """Add a frame to the animation.
+
+        Objects that look the same as in an earlier frame are not stored again.
 
         Parameters
         ----------
@@ -209,56 +257,75 @@ class VTKExporter:
             List of mobjects to export.
         time : float
             Time stamp for this frame.
-        frame_number : int, optional
-            Frame number. If None, uses internal counter.
+        camera : Camera, optional
+            The camera of the scene. If None, uses Manim's default view.
 
         Returns
         -------
         Path
-            Path to the exported file.
+            Path to the .vtm file that lists the objects of this frame.
         """
-        vtk = _get_vtk()
+        state = self._add_state(mobjects, camera)
+        self.frames.append((time, state))
+        return self.output_dir / self._states[state]["file"]
 
-        if not self.frame_files:
-            # The first frame replaces the frames of an earlier export.
-            _remove_numbered(self.output_dir, self.scene_name)
+    def _add_state(self, mobjects: list[Mobject], camera: Any) -> int:
+        """Store what the scene looks like now, unless it is known. Return its index."""
+        if not self._states:
+            self._remove_old_animation()
 
-        if frame_number is None:
-            frame_number = self.frame_count
-            self.frame_count += 1
+        objects = []
+        for mobject in mobjects:
+            for part, role in split_by_role(mobject, camera):
+                file = self._store_object(part)
+                if file is not None:
+                    name = mobject.__class__.__name__
+                    objects.append({"file": file, "name": name, **role})
+        state = {**describe_view(camera), "objects": objects}
 
-        filename = f"{self.scene_name}_{frame_number:05d}.vtp"
-        filepath = self.output_dir / filename
+        key = json.dumps(state)
+        if key not in self._state_index:
+            index = self._state_index[key] = len(self._states)
+            folder = f"{self.scene_name}_frames"
+            file = f"{folder}/{self.scene_name}_{index:05d}.vtm"
+            self._states.append({"file": file, **state})
+            _write_vtm(self.output_dir / file, objects, folder)
+        return self._state_index[key]
 
-        # Combine all mobjects into a single PolyData with append filter
-        append_filter = vtk.vtkAppendPolyData()
-
-        for mobj in mobjects:
-            polydata = mobject_to_vtk_polydata(mobj)
+    def _store_object(self, mobject: Mobject) -> str | None:
+        """Write a mobject to a file of its own, unless an equal one exists."""
+        key = fingerprint(mobject)
+        if key not in self._object_files:
+            polydata = mobject_to_vtk_polydata(mobject)
+            file = None
             if polydata.GetNumberOfPoints() > 0:
-                append_filter.AddInputData(polydata)
+                number = sum(name is not None for name in self._object_files.values())
+                file = f"{self.scene_name}_frames/objects/{number:06d}.vtp"
+                path = self.output_dir / file
+                path.parent.mkdir(parents=True, exist_ok=True)
+                writer = _get_vtk().vtkXMLPolyDataWriter()
+                writer.SetFileName(str(path))
+                writer.SetInputData(polydata)
+                writer.Write()
+            self._object_files[key] = file
+        return self._object_files[key]
 
-        if append_filter.GetNumberOfInputConnections(0) > 0:
-            append_filter.Update()
-            combined = append_filter.GetOutput()
-        else:
-            combined = vtk.vtkPolyData()
-
-        writer = vtk.vtkXMLPolyDataWriter()
-        writer.SetFileName(str(filepath))
-        writer.SetInputData(combined)
-        writer.Write()
-
-        # Record for PVD generation
-        self.frame_files.append((time, filename))
-
-        return filepath
+    def _remove_old_animation(self) -> None:
+        """Remove the files of an earlier animation export, and nothing else."""
+        # Older versions wrote one file for each frame.
+        _remove_numbered(self.output_dir, self.scene_name)
+        folder = self.output_dir / f"{self.scene_name}_frames"
+        for path in [*folder.glob("*.vtm"), *folder.glob("objects/*.vtp")]:
+            if re.fullmatch(rf"({re.escape(self.scene_name)}_)?\d+", path.stem):
+                path.unlink()
+        (folder / "objects").mkdir(parents=True, exist_ok=True)
 
     def write_pvd(self, filename: str | None = None) -> Path:
-        """Write a ParaView Data (.pvd) file for time series animation.
+        """Write the list of frames: a .pvd file for ParaView, and ``animation.json``.
 
-        The .pvd file references all frame .vtp files with their timestamps,
-        allowing ParaView to scrub through the animation.
+        The .pvd file references the .vtm file of every frame with its time, so that
+        ParaView can play the animation. ``animation.json`` adds what VTK files cannot
+        hold, such as the camera of every frame.
 
         Parameters
         ----------
@@ -272,40 +339,43 @@ class VTKExporter:
         """
         if filename is None:
             filename = f"{self.scene_name}.pvd"
-
         if not filename.endswith(".pvd"):
             filename = f"{filename}.pvd"
-
         filepath = self.output_dir / filename
 
-        # Build PVD XML content
-        lines = [
-            '<?xml version="1.0"?>',
-            '<VTKFile type="Collection" version="0.1">',
-            "  <Collection>",
-        ]
+        root = ElementTree.Element("VTKFile", type="Collection", version="0.1")
+        collection = ElementTree.SubElement(root, "Collection")
+        for time, state in self.frames:
+            file = self._states[state]["file"]
+            ElementTree.SubElement(
+                collection, "DataSet", timestep=f"{time:.6f}", file=file
+            )
+        _write_xml(filepath, root)
 
-        for time, frame_file in self.frame_files:
-            lines.append(f'    <DataSet timestep="{time:.6f}" file="{frame_file}"/>')
-
-        lines.extend(
-            [
-                "  </Collection>",
-                "</VTKFile>",
-            ]
-        )
-
-        with open(filepath, "w") as f:
-            f.write("\n".join(lines))
-
+        frame_rate = float(config.frame_rate)
+        last = self.frames[-1][0] if self.frames else 0.0
+        info = {
+            "version": VIEW_VERSION,
+            "scene": self.scene_name,
+            "file": filepath.name,
+            "frameRate": frame_rate,
+            "duration": last + 1 / frame_rate if self.frames else 0.0,
+            "frames": [{"time": time, "state": state} for time, state in self.frames],
+            "states": self._states,
+        }
+        (self.output_dir / "animation.json").write_text(json.dumps(info))
         return filepath
 
     def reset_time_series(self) -> None:
-        """Reset the time series export state."""
-        self.frame_count = 0
-        self.frame_files = []
+        """Forget all frames, to start a new animation."""
+        self.frames: list[tuple[float, int]] = []
+        self._states: list[dict[str, Any]] = []
+        self._state_index: dict[str, int] = {}
+        self._object_files: dict[bytes, str | None] = {}
 
-    def export_to_vtkjs(self, mobjects: list[Mobject], filename: str | None = None) -> Path:
+    def export_to_vtkjs(
+        self, mobjects: list[Mobject], filename: str | None = None
+    ) -> Path:
         """Export scene to vtk.js format for web visualization.
 
         This creates a JSON-based format that can be loaded by vtk.js viewers.
