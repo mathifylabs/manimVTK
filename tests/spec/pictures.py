@@ -21,15 +21,23 @@ from manimvtk import (
     Annulus,
     Arrow,
     Circle,
+    FadeIn,
+    FadeOut,
     MovingCameraScene,
     NumberLine,
+    Rectangle,
+    Scene,
     Square,
     Surface,
     Text,
     ThreeDScene,
     Torus,
+    Transform,
+    ValueTracker,
     VGroup,
     VMobject,
+    Write,
+    always_redraw,
     config,
     tempconfig,
 )
@@ -140,6 +148,47 @@ def export_like_a_user(scene_class, media_dir, renderer="cairo", write=None):
     return scene, folder / f"{name}_final.vtm"
 
 
+FRAME_RATE = 10
+
+
+def animate_like_a_user(
+    scene_class, media_dir, renderer="cairo", write=None, **options
+):
+    """Run the command line on a scene with ``--vtk-time-series``.
+
+    Returns the paths of the video and of the .pvd file. ``write`` replaces the exporter
+    of the library.
+    """
+    name = scene_class.__name__
+    size = {"pixel_width": WIDTH, "pixel_height": HEIGHT}
+    if renderer == "vtk":
+        size = {"pixel_width": 64, "pixel_height": 36}  # It is very slow.
+    settings = {
+        "media_dir": str(media_dir),
+        "frame_rate": FRAME_RATE,
+        "write_to_movie": True,
+        "dry_run": False,
+        **size,
+        **options,
+    }
+    folder = Path(media_dir) / "vtk" / name
+    with tempconfig(settings):
+        if write is not None:
+            config.disable_caching = True
+            scene = scene_class()
+            writer = write(scene, folder)
+            scene.render()
+            writer.finish()
+        else:
+            config.renderer = renderer
+            try:
+                scene = commands._render_scene(scene_class, False, True)
+            finally:
+                config.renderer = "cairo"
+        video = Path(scene.renderer.file_writer.movie_file_path)
+    return video, folder / f"{name}.pvd"
+
+
 def last_frame(scene) -> np.ndarray:
     """The last frame of a rendered scene, as Manim draws it, without shading."""
     camera = scene.renderer.camera
@@ -188,3 +237,51 @@ class CloseUp(MovingCameraScene):
 
 
 SCENES = {scene.__name__: scene for scene in (TiltedTorus, RolledView, CloseUp)}
+
+
+class Shapes(Scene):
+    """Fades, pauses, movement and transformation next to something that stays."""
+
+    def construct(self):
+        self.add(Square(1.5, color=RED, fill_opacity=1).shift(4 * LEFT))
+        disc = Circle(1, color=BLUE, fill_opacity=1)
+        self.play(FadeIn(disc), run_time=0.4)
+        self.wait(0.5)
+        self.play(disc.animate.shift(2 * RIGHT), run_time=0.5)
+        self.play(Transform(disc, Square(2, color=GREEN, fill_opacity=1)), run_time=0.5)
+        self.play(FadeOut(disc), run_time=0.4)
+        self.wait(0.3)
+
+
+class Updaters(Scene):
+    """Objects that follow a number, and text that is written."""
+
+    def construct(self):
+        x = ValueTracker(-3)
+        bar = always_redraw(
+            lambda: Rectangle(
+                width=x.get_value() + 4, height=1, color=YELLOW, fill_opacity=1
+            ).shift(UP)
+        )
+        self.add(x, bar)
+        self.play(x.animate.set_value(2), run_time=0.6)
+        self.play(Write(Text("Done", font_size=120).shift(1.5 * DOWN)), run_time=0.6)
+
+
+class Orbit(ThreeDScene):
+    """A camera that moves around a torus with a pinned title and a label."""
+
+    def construct(self):
+        self.camera.should_apply_shading = False
+        self.add(Torus(2, 0.7, resolution=(24, 12), stroke_width=0))
+        self.add_fixed_in_frame_mobjects(
+            Text("Torus", font_size=80).to_corner(UP + LEFT)
+        )
+        label = Text("R", color=YELLOW, font_size=120).move_to([4, 0, 0])
+        self.add_fixed_orientation_mobjects(label)
+        self.move_camera(phi=60 * DEGREES, theta=-50 * DEGREES, zoom=0.8, run_time=0.5)
+        self.begin_ambient_camera_rotation(rate=1)
+        self.wait(0.5)
+
+
+ANIMATIONS = {scene.__name__: scene for scene in (Shapes, Updaters, Orbit)}

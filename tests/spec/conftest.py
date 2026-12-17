@@ -46,7 +46,11 @@ def pytest_collection_modifyitems(config, items):
     if name := config.getoption("--sabotage"):
         # Checks that fail anyway cannot notice anything. Start with the likely ones.
         broken = {c for p in PROMISES.values() for c in p["known_broken"]}
-        likely = "test_scenes" if name in sabotage.SCENE else "test_surfaces"
+        likely = "test_surfaces"
+        if name in sabotage.SCENE:
+            likely = "test_scenes"
+        elif name in sabotage.ANIMATION:
+            likely = "test_animations"
         items[:] = sorted(
             (i for i in items if not (judging_library and i.name in broken)),
             key=lambda i: likely not in i.nodeid,
@@ -107,7 +111,7 @@ def _choose_exporter(request, monkeypatch):
                 attach,
                 lambda data, label, values, _f=original: _f(data, label, spoil(values)),
             )
-    elif name and name not in sabotage.SCENE:
+    elif name and name not in {**sabotage.SCENE, **sabotage.ANIMATION}:
         raise pytest.UsageError(f"unknown sabotage: {name}")
     monkeypatch.setattr(exporter_module, "mobject_to_vtk_polydata", convert)
 
@@ -138,5 +142,26 @@ def export_scene(request, tmp_path):
         if corrupt:
             corrupt(entry)
         return scene, entry
+
+    return run
+
+
+@pytest.fixture
+def export_animation(request, tmp_path):
+    """Render a scene to a video and export its animation, as ``--vtk-time-series`` does.
+
+    Returns the path of the video and of the .pvd file.
+    """
+
+    def run(scene_class, renderer="cairo", **options):
+        judging_reference = request.config.getoption("--exporter") == "reference"
+        write = reference.AnimationWriter if judging_reference else None
+        video, entry = pictures.animate_like_a_user(
+            scene_class, tmp_path, renderer, write, **options
+        )
+        corrupt = sabotage.ANIMATION.get(request.config.getoption("--sabotage"))
+        if corrupt:
+            corrupt(entry)
+        return video, entry
 
     return run

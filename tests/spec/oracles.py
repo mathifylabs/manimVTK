@@ -7,11 +7,13 @@ thing it judges.
 from __future__ import annotations
 
 import json
+import os
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 from xml.etree import ElementTree
 
+import av
 import numpy as np
 import vtk
 from scipy.spatial import cKDTree
@@ -265,8 +267,7 @@ class OpenedScene:
 
 def open_scene(entry: Path) -> OpenedScene:
     assert entry.exists(), f"there is no entry file {entry.name}"
-    listed = ElementTree.parse(entry).getroot().iter("DataSet")
-    files = [item.get("file") for item in listed if item.get("file")]
+    files = _listed(entry)
     view = entry.parent / "scene.json"
     return OpenedScene(
         entry.parent, files, json.loads(view.read_text()) if view.exists() else None
@@ -381,3 +382,50 @@ def scene_picture(scene: OpenedScene, width: int, height: int) -> np.ndarray:
     pixels = vtk_to_numpy(grab.GetOutput().GetPointData().GetScalars())
     large = pixels.reshape(height, 4, width, 4, -1)[::-1, ::-1, :, :, :3]
     return large.mean(axis=(1, 3)).round().astype(np.uint8)
+
+
+@dataclass
+class OpenedAnimation:
+    """An exported animation, read the way a viewer would read it."""
+
+    times: list[float]
+    entries: list[Path]  # The file of each frame.
+    info: dict | None  # The contents of animation.json.
+
+    def frame(self, index: int) -> OpenedScene:
+        """One frame, as if it had been exported as a scene of its own."""
+        entry = self.entries[index]
+        assert entry.suffix == ".vtm", "the frame does not keep its objects apart"
+        assert self.info is not None, "there is no animation.json"
+        state = self.info["states"][self.info["frames"][index]["state"]]
+        home = self.entries[0].parent
+        while not (home / "animation.json").exists():
+            home = home.parent
+        assert (home / state["file"]).resolve() == entry.resolve()
+        objects = [
+            {**item, "file": os.path.relpath(home / item["file"], entry.parent)}
+            for item in state["objects"]
+        ]
+        return OpenedScene(entry.parent, _listed(entry), {**state, "objects": objects})
+
+
+def _listed(entry: Path) -> list[str]:
+    listed = ElementTree.parse(entry).getroot().iter("DataSet")
+    return [item.get("file") for item in listed if item.get("file")]
+
+
+def open_animation(entry: Path) -> OpenedAnimation:
+    assert entry.exists(), f"there is no {entry.name}"
+    listed = list(ElementTree.parse(entry).getroot().iter("DataSet"))
+    info = entry.parent / "animation.json"
+    return OpenedAnimation(
+        [float(item.get("timestep")) for item in listed],
+        [entry.parent / item.get("file") for item in listed],
+        json.loads(info.read_text()) if info.exists() else None,
+    )
+
+
+def video_frames(path: Path) -> list[np.ndarray]:
+    """Every frame of a video file as RGB pixels."""
+    with av.open(str(path)) as video:
+        return [frame.to_ndarray(format="rgb24") for frame in video.decode(video=0)]

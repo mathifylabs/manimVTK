@@ -80,6 +80,23 @@ def _export_vtk_files(scene: Scene, vtk_export: bool, vtk_time_series: bool) -> 
         logger.info(f"VTK HTML viewer: {html_path}")
 
 
+def _render_scene(
+    scene_class: type[Scene], vtk_export: bool, vtk_time_series: bool
+) -> Scene:
+    """Render a scene with the Cairo or VTK renderer, and export VTK files if requested."""
+    if config.renderer == RendererType.VTK:
+        from manimvtk.vtk.vtk_renderer import VTKRenderer
+
+        renderer = VTKRenderer(vtk_export=vtk_export, vtk_time_series=vtk_time_series)
+        scene = scene_class(renderer=renderer)
+        scene.render()
+    else:
+        scene = scene_class()
+        scene.render()
+        _export_vtk_files(scene, vtk_export, vtk_time_series)
+    return scene
+
+
 class ClickArgs(Namespace):
     def __init__(self, args: dict[str, Any]) -> None:
         for name in args:
@@ -139,9 +156,6 @@ def render(**kwargs: Any) -> ClickArgs | dict[str, Any]:
     file = Path(config.input_file)
 
     if config.renderer == RendererType.VTK:
-        # VTK Renderer
-        from manimvtk.vtk.vtk_renderer import VTKRenderer
-
         try:
             vtk_export = getattr(click_args, "vtk_export", False) or False
             vtk_time_series = getattr(click_args, "vtk_time_series", False) or False
@@ -149,12 +163,7 @@ def render(**kwargs: Any) -> ClickArgs | dict[str, Any]:
             for SceneClass in scene_classes_from_file(file):
                 try:
                     with tempconfig({}):
-                        renderer = VTKRenderer(
-                            vtk_export=vtk_export,
-                            vtk_time_series=vtk_time_series,
-                        )
-                        scene = SceneClass(renderer=renderer)
-                        scene.render()
+                        _render_scene(SceneClass, vtk_export, vtk_time_series)
                 except Exception:
                     error_console.print_exception()
                     sys.exit(1)
@@ -198,10 +207,7 @@ def render(**kwargs: Any) -> ClickArgs | dict[str, Any]:
         for SceneClass in scene_classes_from_file(file):
             try:
                 with tempconfig({}):
-                    scene = SceneClass()
-                    scene.render()
-                    # Export VTK files if requested (works with any renderer)
-                    _export_vtk_files(scene, vtk_export, vtk_time_series)
+                    _render_scene(SceneClass, vtk_export, vtk_time_series)
             except Exception:
                 error_console.print_exception()
                 sys.exit(1)
