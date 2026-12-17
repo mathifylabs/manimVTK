@@ -36,48 +36,52 @@ from manimvtk.utils.module_ops import scene_classes_from_file
 
 if TYPE_CHECKING:
     from manimvtk.scene.scene import Scene
+    from manimvtk.vtk.vtk_exporter import VTKExporter
 
 __all__ = ["render"]
 
 
-def _export_vtk_files(scene: Scene, vtk_export: bool, vtk_time_series: bool) -> None:
-    """Export VTK files for a scene after rendering.
+def _make_vtk_exporter(scene: Scene) -> VTKExporter:
+    from manimvtk.vtk.vtk_exporter import VTKExporter
 
-    This function is called when using Cairo or OpenGL renderer with
-    --vtk-export flag to export VTK format files.
+    name = scene.__class__.__name__
+    return VTKExporter(Path(config.get_dir("media_dir")) / "vtk" / name, name)
+
+
+def _export_vtk_files(
+    scene: Scene,
+    vtk_export: bool,
+    vtk_time_series: bool,
+    exporter: VTKExporter | None = None,
+) -> None:
+    """Export VTK files for a scene after rendering.
 
     Parameters
     ----------
     scene : Scene
         The rendered scene.
     vtk_export : bool
-        Whether to export static VTK files.
+        Whether to export the final state of the scene.
     vtk_time_series : bool
-        Whether to export VTK time series files.
+        Whether to export the animation.
+    exporter : VTKExporter, optional
+        The exporter that recorded the animation. Without one, the animation has only
+        the last frame.
     """
     if not vtk_export and not vtk_time_series:
         return
-
-    from manimvtk.vtk.scene_view import mobjects_in_drawing_order
-    from manimvtk.vtk.vtk_exporter import VTKExporter
-
-    vtk_dir = Path(config.get_dir("media_dir")) / "vtk" / scene.__class__.__name__
-    exporter = VTKExporter(vtk_dir, scene.__class__.__name__)
-
-    if vtk_export:
-        filepath = exporter.export_scene(scene)
-        logger.info(f"VTK static export: {filepath}")
-
-    if vtk_time_series:
-        # For time series with Cairo, we can only export the final frame
-        # since Cairo doesn't have frame-by-frame hooks like VTK renderer
-        exporter.export_frame(
-            mobjects_in_drawing_order(scene), time=0.0, frame_number=0
+    if config.renderer == RendererType.OPENGL:
+        logger.warning(
+            "VTK export does not support the OpenGL renderer. Use Cairo or VTK."
         )
-        pvd_path = exporter.write_pvd()
-        logger.info(f"VTK time series export: {pvd_path}")
-        html_path = exporter.generate_html_viewer()
-        logger.info(f"VTK HTML viewer: {html_path}")
+        return
+
+    exporter = exporter or _make_vtk_exporter(scene)
+    if vtk_export:
+        logger.info(f"VTK static export: {exporter.export_scene(scene)}")
+    if vtk_time_series:
+        logger.info(f"VTK time series export: {exporter.finish_recording(scene)}")
+        logger.info(f"VTK HTML viewer: {exporter.generate_html_viewer()}")
 
 
 def _render_scene(
@@ -92,8 +96,12 @@ def _render_scene(
         scene.render()
     else:
         scene = scene_class()
+        exporter = None
+        if vtk_time_series:
+            exporter = _make_vtk_exporter(scene)
+            exporter.record(scene)
         scene.render()
-        _export_vtk_files(scene, vtk_export, vtk_time_series)
+        _export_vtk_files(scene, vtk_export, vtk_time_series, exporter)
     return scene
 
 

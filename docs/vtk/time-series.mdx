@@ -22,13 +22,19 @@ manimvtk -pqh scene.py MyScene --vtk-time-series
 **Output structure:**
 ```
 media/vtk/MyScene/
-├── MyScene.pvd              # ParaView Data collection file
-├── MyScene_00000.vtp        # Frame 0
-├── MyScene_00001.vtp        # Frame 1
-├── MyScene_00002.vtp        # Frame 2
-├── ...
+├── MyScene.pvd              # Open this one. It lists every frame with its time
+├── animation.json           # The same list, with the camera of every frame
+├── MyScene_frames/
+│   ├── MyScene_00000.vtm    # What one or more frames show
+│   ├── MyScene_00001.vtm
+│   ├── ...
+│   └── objects/
+│       ├── 000000.vtp       # One object, used by every frame in which it looks the same
+│       └── ...
 └── MyScene_viewer.html      # HTML viewer template (optional)
 ```
+
+The export has one entry for every frame of the video, including pauses. Objects that do not change are stored once. It works with the Cairo and VTK renderers. Cached videos are rendered again, because the export needs every frame.
 
 ## Example Scene
 
@@ -61,9 +67,9 @@ The `.pvd` file is an XML collection file that references all frame files:
 <?xml version="1.0"?>
 <VTKFile type="Collection" version="0.1">
   <Collection>
-    <DataSet timestep="0.0" group="" part="0" file="AnimatedCircle_00000.vtp"/>
-    <DataSet timestep="0.033333" group="" part="0" file="AnimatedCircle_00001.vtp"/>
-    <DataSet timestep="0.066667" group="" part="0" file="AnimatedCircle_00002.vtp"/>
+    <DataSet timestep="0.000000" file="AnimatedCircle_frames/AnimatedCircle_00000.vtm"/>
+    <DataSet timestep="0.066667" file="AnimatedCircle_frames/AnimatedCircle_00001.vtm"/>
+    <DataSet timestep="0.133333" file="AnimatedCircle_frames/AnimatedCircle_00002.vtm"/>
     ...
   </Collection>
 </VTKFile>
@@ -71,13 +77,46 @@ The `.pvd` file is an XML collection file that references all frame files:
 
 **Time step calculation:**
 - Based on your frame rate: `timestep = frame_number / frame_rate`
-- Default frame rate: 30 fps (configurable via `-r` flag)
+- The frame rate is the one of the video. It depends on the quality, such as 15 for `-ql` and 60 for `-qh`, and can be set with `--fps`.
+
+## animation.json
+
+For viewers other than ParaView, `animation.json` describes the whole animation:
+
+```json
+{
+  "version": 1,
+  "scene": "AnimatedCircle",
+  "file": "AnimatedCircle.pvd",
+  "frameRate": 15.0,
+  "duration": 4.0,
+  "frames": [
+    { "time": 0.0, "state": 0 },
+    { "time": 0.0667, "state": 1 },
+    { "time": 0.1333, "state": 1 }
+  ],
+  "states": [
+    {
+      "file": "AnimatedCircle_frames/AnimatedCircle_00000.vtm",
+      "background": [0.0, 0.0, 0.0],
+      "frame": [14.22, 8.0],
+      "camera": { "projection": "parallel", "...": "..." },
+      "screen": { "center": [0.0, 0.0] },
+      "objects": [
+        { "file": "AnimatedCircle_frames/objects/000000.vtp", "name": "Circle", "space": "world" }
+      ]
+    }
+  ]
+}
+```
+
+Frames that show the same thing share a state. Apart from its `file`, a state has the same layout as [`scene.json`](/vtk/export#the-view-scene-json).
 
 ## Opening in ParaView
 
 1. **Launch ParaView**
 2. **File → Open**
-3. **Select the `.pvd` file** (not individual `.vtp` files)
+3. **Select the `.pvd` file** (not the files in `MyScene_frames`)
 4. **Click "Apply"** in Properties panel
 
 You'll now see:
@@ -194,14 +233,11 @@ manimvtk -pqh scene.py Rotating3DObject --renderer vtk --vtk-time-series
 Control the frame rate to adjust time resolution:
 
 ```bash
-# 30 fps (default) - 30 frames per second
+# High quality - 60 frames per second
 manimvtk -pqh scene.py MyScene --vtk-time-series
 
-# 60 fps - smoother, more files
-manimvtk -pqh -r 60 scene.py MyScene --vtk-time-series
-
-# 15 fps - fewer files, less storage
-manimvtk -pqh -r 15 scene.py MyScene --vtk-time-series
+# High quality, but 15 frames per second - fewer files, less storage
+manimvtk -pqh --fps 15 scene.py MyScene --vtk-time-series
 ```
 
 **Trade-offs:**
@@ -210,17 +246,7 @@ manimvtk -pqh -r 15 scene.py MyScene --vtk-time-series
 
 ## File Naming Convention
 
-Files are named with zero-padded frame numbers:
-
-```
-MyScene_00000.vtp  # Frame 0
-MyScene_00001.vtp  # Frame 1
-...
-MyScene_00099.vtp  # Frame 99
-MyScene_00100.vtp  # Frame 100
-```
-
-Padding ensures correct alphabetical sorting.
+The files in `MyScene_frames` are numbered in the order in which something new appears. The numbers are not frame numbers, because frames that show the same thing share a file. Use `MyScene.pvd` or `animation.json` to find what a frame shows.
 
 ## Storage Considerations
 
@@ -228,13 +254,13 @@ Time series export can create many files:
 
 **Calculation:**
 ```
-Number of files = total_frames = duration_seconds × frame_rate
-File size total ≈ size_per_frame × total_frames
+Frames that change = seconds_with_movement × frame_rate
+Object files ≈ objects_that_move × frames that change + objects that stay still
 ```
 
 **Example:**
-- 10 second animation at 30 fps = 300 files
-- If each file is 500 KB = 150 MB total
+- One object that moves for 10 seconds at 30 fps, next to 20 that stay still = 320 object files
+- A pause, or a movement of the camera alone, adds no object files
 
 <Warning>
   Long animations at high frame rates can generate **hundreds of files** and require **gigabytes** of storage
@@ -248,10 +274,10 @@ File size total ≈ size_per_frame × total_frames
     
     ```bash
     # Test with low frame rate
-    manimvtk -pql -r 15 scene.py MyScene --vtk-time-series
+    manimvtk -pql --fps 15 scene.py MyScene --vtk-time-series
     
     # Final render at full rate
-    manimvtk -pqh -r 60 scene.py MyScene --vtk-time-series
+    manimvtk -pqh --fps 60 scene.py MyScene --vtk-time-series
     ```
   </Accordion>
 
@@ -350,9 +376,8 @@ media/vtk/MyScene/
 ├── MyScene_final/           # Objects of the static export
 ├── scene.json               # Camera and background of the static export
 ├── MyScene.pvd              # Time series collection
-├── MyScene_00000.vtp        # Time series frame 0
-├── MyScene_00001.vtp        # Time series frame 1
-└── ...
+├── animation.json           # Camera and objects of every frame
+└── MyScene_frames/          # Objects of the time series
 ```
 
 ## Troubleshooting
@@ -362,7 +387,7 @@ media/vtk/MyScene/
     **Cause:** Long animation or high frame rate
     
     **Solution:**
-    - Reduce frame rate: `-r 15` instead of `-r 60`
+    - Reduce frame rate: `--fps 15` instead of `--fps 60`
     - Shorten animation duration
     - Use `--vtk-export` for final frame only
   </Accordion>
@@ -380,7 +405,7 @@ media/vtk/MyScene/
     **Cause:** Frame files moved or renamed
     
     **Solution:**
-    - Ensure all `.vtp` files are in same directory as `.pvd`
+    - Keep the `MyScene_frames` folder next to the `.pvd` file
     - Check `.pvd` file paths are relative
     - Re-export if files were moved
   </Accordion>
@@ -399,7 +424,7 @@ media/vtk/MyScene/
 
 1. **Test with low quality first**
    ```bash
-   manimvtk -ql -r 15 scene.py MyScene --vtk-time-series
+   manimvtk -ql --fps 15 scene.py MyScene --vtk-time-series
    ```
 
 2. **Use descriptive scene names**

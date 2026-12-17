@@ -37,6 +37,8 @@ from ..utils.sounds import get_full_sound_file_path
 from .section import DefaultSectionType, Section
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from av.container.output import OutputContainer
     from av.stream import Stream
 
@@ -115,6 +117,9 @@ class SceneFileWriter:
         scene_name: str,
         **kwargs: Any,
     ) -> None:
+        # Called with the number of repetitions whenever the video gets a frame. The scene
+        # is then in the state that the frame shows.
+        self.frame_listeners: list[Callable[[int], None]] = []
         self.renderer = renderer
         self.init_output_directories(scene_name)
         self.init_audio()
@@ -451,6 +456,9 @@ class SceneFileWriter:
         num_frames
             The number of times to write frame.
         """
+        for listener in self.frame_listeners:
+            listener(num_frames)
+
         if write_to_movie():
             if isinstance(frame_or_renderer, np.ndarray):
                 frame = frame_or_renderer

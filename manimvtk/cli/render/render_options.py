@@ -218,14 +218,14 @@ render_options = option_group(
         "vtk_export",
         is_flag=True,
         default=None,
-        help="Export scene to VTK format (.vtp/.vtm) after rendering. Works with any renderer.",
+        help="Export scene to VTK format (.vtp/.vtm) after rendering. Works with the Cairo and VTK renderers.",
     ),
     option(
         "--vtk-time-series",
         "vtk_time_series",
         is_flag=True,
         default=None,
-        help="Export VTK time series (.pvd) for animation playback in ParaView. Works with any renderer.",
+        help="Export VTK time series (.pvd) with every frame of the video. Works with the Cairo and VTK renderers.",
     ),
     option(
         "--vtk-outlines",

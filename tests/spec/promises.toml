@@ -119,60 +119,37 @@ known_broken = []
 [ANIM-1]
 title = "The whole video"
 promise = "An exported animation has an entry for every frame of the video, at its time, including pauses."
-known_broken = [
-    "test_any_mix_of_pauses_and_movement",
-    "test_one_entry_for_each_video_frame[Orbit]",
-    "test_one_entry_for_each_video_frame[Shapes]",
-    "test_one_entry_for_each_video_frame[Updaters]",
-    "test_scene_without_animation_has_one_frame",
-]
+known_broken = []
 
 [ANIM-2]
 title = "Same with every renderer"
 promise = "An animation exports the same with the Cairo and the VTK renderer."
-known_broken = [
-    "test_renderers_agree[Orbit]",
-    "test_renderers_agree[Shapes]",
-]
+known_broken = []
 
 [ANIM-3]
 title = "Shows the right moment"
 promise = "Each exported frame shows what the video shows at that moment."
-known_broken = [
-    "test_frames_match_the_video[Shapes]",
-    "test_frames_match_the_video[Updaters]",
-]
+known_broken = []
 
 [ANIM-4]
 title = "Moving camera"
 promise = "The movement of the camera is exported, with pinned titles, labels and background."
-known_broken = [
-    "test_moving_camera_matches_the_video",
-    "test_roles_are_kept_in_every_frame",
-]
+known_broken = []
 
 [ANIM-5]
 title = "Every frame is a full export"
 promise = "Every frame keeps the promises for surfaces, flat shapes and scenes."
-known_broken = [
-    "test_a_frame_equals_a_scene_export",
-]
+known_broken = []
 
 [ANIM-6]
 title = "Stored once"
 promise = "Objects that do not change are stored once, however many frames show them."
-known_broken = [
-    "test_still_objects_are_stored_once[1]",
-    "test_still_objects_are_stored_once[4]",
-]
+known_broken = []
 
 [ANIM-7]
 title = "Complete after reuse, exact for parts"
 promise = "The export is complete when Manim reuses a cached video, and covers exactly the part that is rendered."
-known_broken = [
-    "test_complete_when_the_video_is_cached",
-    "test_only_the_rendered_part",
-]
+known_broken = []
 
 # Corruptions that the checks must notice. This list may only get longer.
 [sabotage]

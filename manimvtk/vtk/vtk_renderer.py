@@ -259,6 +259,8 @@ class VTKRenderer:
             vtk_dir = Path(config.get_dir("media_dir")) / "vtk" / scene.__class__.__name__
             self._exporter = VTKExporter(vtk_dir, scene.__class__.__name__)
             logger.info(f"VTK export enabled. Output directory: {vtk_dir}")
+            if self.vtk_time_series:
+                self._exporter.record(scene)
 
     def play(
         self,
@@ -330,9 +332,6 @@ class VTKRenderer:
         frame = self.get_frame()
         self.add_frame(frame)
 
-        # Export frame if time series is enabled
-        if self.vtk_time_series and self._exporter is not None:
-            self._exporter.export_frame(mobjects_in_drawing_order(scene), self.time)
 
     def update_frame(
         self,
@@ -607,7 +606,7 @@ class VTKRenderer:
 
         # Write PVD for time series
         if self.vtk_time_series and self._exporter is not None:
-            pvd_path = self._exporter.write_pvd()
+            pvd_path = self._exporter.finish_recording(scene)
             logger.info(f"VTK time series export: {pvd_path}")
 
             # Also generate HTML viewer

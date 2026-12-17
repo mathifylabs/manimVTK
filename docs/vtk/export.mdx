@@ -37,8 +37,9 @@ manimvtk -pqh scene.py MyScene --vtk-time-series
 ```
 
 **Output:**
-- `.pvd` - ParaView Data collection file
-- `.vtp` files - One per frame
+- `.pvd` - ParaView Data collection file, with every frame of the video
+- `animation.json` - The camera and the objects of every frame
+- `MyScene_frames/` - The objects, each stored once for as long as it does not change
 - `viewer.html` - Basic HTML viewer template
 
 <Card

@@ -12,7 +12,22 @@ import pytest
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
-from manimvtk import LEFT, RED, RIGHT, UP, Circle, Dot, Scene, Square, Surface, VGroup
+from manimvtk import (
+    BLUE,
+    LEFT,
+    RED,
+    RIGHT,
+    UP,
+    YELLOW,
+    Circle,
+    Dot,
+    Group,
+    PointCloudDot,
+    Scene,
+    Square,
+    Surface,
+    VGroup,
+)
 
 from . import oracles
 from .pictures import ANIMATIONS, FRAME_RATE, HEIGHT, WIDTH
@@ -129,6 +144,49 @@ def check_against_video(export_animation, name):
 @pytest.mark.parametrize("name", ["Shapes", "Updaters"])
 def test_frames_match_the_video(export_animation, name):
     check_against_video(export_animation, name)
+
+
+CHANGES = {
+    "place": lambda m: m.shift(0.001 * RIGHT),
+    "fill color": lambda m: m.set_fill(BLUE),
+    "fill opacity": lambda m: m.set_fill(opacity=0.4),
+    "gradient": lambda m: m.set_fill([RED, BLUE]),
+    "outline color": lambda m: m.set_stroke(BLUE),
+    "outline opacity": lambda m: m.set_stroke(opacity=0.4),
+    "outline width": lambda m: m.set_stroke(width=9),
+    "background outline": lambda m: m.set_stroke(BLUE, 9, background=True),
+    "gradient direction": lambda m: m.set_sheen_direction(UP),
+    "member": lambda m: m.add(Dot()),
+    "member color": lambda m: m.submobjects[0].set_fill(BLUE),
+    "dot color": lambda m: m.cloud.set_color(BLUE),
+    "order": lambda m: m.whole.submobjects.reverse(),
+}
+
+
+@pytest.mark.promise("ANIM-3")
+@pytest.mark.parametrize("name", CHANGES)
+def test_every_visible_change_reaches_the_next_frame(export_animation, name):
+    class Example(Scene):
+        def construct(self):
+            shape = Square(fill_opacity=0.8, stroke_color=RED)
+            shape.set_fill([RED, YELLOW])
+            shape.add(Circle(0.2, fill_opacity=1))
+            shape.cloud = PointCloudDot(radius=0.2)
+            shape.whole = Group(shape, shape.cloud)
+            self.add(shape.whole)
+            self.wait(0.1)
+            CHANGES[name](shape)
+            self.wait(0.1)
+
+    small = {"pixel_width": 64, "pixel_height": 36}
+    _, entry = export_animation(Example, **small)
+    animation = oracles.open_animation(entry)
+    before, after = animation.frame(0), animation.frame(1)
+
+    def contents(frame):
+        return [(frame.folder / file).read_bytes() for file in frame.files]
+
+    assert contents(before) != contents(after), "the change is missing"
 
 
 @pytest.mark.promise("ANIM-4")
