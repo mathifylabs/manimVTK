@@ -15,6 +15,8 @@ import base64
 import html
 import io
 import json
+import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -63,10 +65,11 @@ def measure_sabotage(clean: dict[str, list[dict]]) -> dict[str, dict[str, bool]]
 
     def noticed(job):
         exporter, name = job
-        damaged = judge("--exporter", exporter, "--sabotage", name)
+        # The first check that fails is enough.
+        damaged = judge("--exporter", exporter, "--sabotage", name, "-x")
         return bool(broken(damaged) - broken(clean[exporter]))
 
-    with ThreadPoolExecutor(6) as pool:
+    with ThreadPoolExecutor(os.cpu_count() or 2) as pool:
         answers = dict(zip(jobs, pool.map(noticed, jobs)))
     return {e: {n: answers[e, n] for n in NAMES} for e in clean}
 
@@ -76,7 +79,17 @@ def take_pictures() -> dict[str, dict[str, str]]:
 
     from manimvtk import tempconfig
     from manimvtk.vtk.vtk_exporter import VTKExporter
-    from tests.spec.pictures import SHAPES, SURFACES, photograph
+    from tests.spec import oracles
+    from tests.spec.pictures import (
+        HEIGHT,
+        SCENES,
+        SHAPES,
+        SURFACES,
+        WIDTH,
+        export_like_a_user,
+        last_frame,
+        photograph,
+    )
 
     def encode(pixels):
         buffer = io.BytesIO()
@@ -98,6 +111,14 @@ def take_pictures() -> dict[str, dict[str, str]]:
             if name in SHAPES:
                 _, tubes = photograph(export, make, "tubes")
                 pictures[name]["tubes"] = encode(tubes)
+        for name, scene_class in SCENES.items():
+            scene, entry = export_like_a_user(scene_class, folder)
+            opened = oracles.scene_picture(oracles.open_scene(entry), WIDTH, HEIGHT)
+            title = re.sub(r"(?<=.)([A-Z])", r" \1", name).lower()
+            pictures[f"scene: {title}"] = {
+                "manim": encode(last_frame(scene)),
+                "export": encode(opened),
+            }
     return pictures
 
 

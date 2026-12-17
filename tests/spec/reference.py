@@ -7,10 +7,13 @@ share its methods with the real exporter.
 
 from __future__ import annotations
 
+import json
+import shutil
+
 import numpy as np
 import vtk
 
-from manimvtk import Surface, config
+from manimvtk import ManimColor, PMobject, Surface, VMobject, config
 
 THICKNESS = 0.01  # Scene units per unit of stroke width.
 
@@ -22,6 +25,7 @@ class Sheet:
         self.points = vtk.vtkPoints()
         self.faces = vtk.vtkCellArray()
         self.lines = vtk.vtkCellArray()
+        self.dots = vtk.vtkCellArray()
         self.colors = vtk.vtkUnsignedCharArray()
         self.colors.SetNumberOfComponents(4)
         self.colors.SetName("Colors")
@@ -49,6 +53,7 @@ class Sheet:
         result.SetPoints(self.points)
         result.SetPolys(self.faces)
         result.SetLines(self.lines)
+        result.SetVerts(self.dots)
         result.GetPointData().SetScalars(self.colors)
         result.GetPointData().AddArray(self.widths)
         return result
@@ -112,13 +117,15 @@ def add_fill(sheet, mobject):
     along = (np.asarray(end) - start) @ axes[:2].T @ axes[:2]
     y_axis = along / np.linalg.norm(along) if np.linalg.norm(along) > 1e-9 else axes[0]
     x_axis = np.cross(y_axis, axes[2])
-    flat = [np.stack([(p - middle) @ x_axis, (p - middle) @ y_axis], 1) for p in loops]
+    # The third number is the height above the plane, for shapes that are bent.
+    flat = [(p - middle) @ np.stack([x_axis, y_axis, axes[2]], 1) for p in loops]
 
     a = np.concatenate(flat)
     b = np.concatenate([np.roll(loop, -1, axis=0) for loop in flat])
     keep = np.abs(a[:, 1] - b[:, 1]) > 1e-9
     a, b = a[keep], b[keep]
     slope = (b[:, 0] - a[:, 0]) / (b[:, 1] - a[:, 1])
+    rise = (b[:, 2] - a[:, 2]) / (b[:, 1] - a[:, 1])
 
     levels = [a[:, 1], b[:, 1]]
     # Where two edges cross.
@@ -145,7 +152,10 @@ def add_fill(sheet, mobject):
             winding += 1 if b[left, 1] > a[left, 1] else -1
             if winding:
                 corners = [
-                    middle + (offset[e] + slope[e] * level) * x_axis + level * y_axis
+                    middle
+                    + (offset[e] + slope[e] * level) * x_axis
+                    + level * y_axis
+                    + (a[e, 2] + rise[e] * (level - a[e, 1])) * axes[2]
                     for e, level in (
                         (left, bottom),
                         (right, bottom),
@@ -206,7 +216,10 @@ def reference_polydata(mobject):
         if isinstance(part, Surface):
             add_surface(sheet, part)
             return
-        if len(part.points) >= 4:
+        if isinstance(part, PMobject):
+            for dot, color in zip(part.points, part.rgbas):
+                sheet._add(sheet.dots, [dot], [color])
+        elif isinstance(part, VMobject) and len(part.points) >= 4:
             add_outline(sheet, part, background=True)
             if part.get_fill_rgbas()[:, 3].max() > 0:
                 add_fill(sheet, part)
@@ -216,3 +229,101 @@ def reference_polydata(mobject):
 
     visit(mobject)
     return sheet.polydata()
+
+
+def view_of(camera):
+    """The camera, from its angles instead of its rotation matrix."""
+    height = camera.frame_height
+    center = np.array(camera.frame_center, dtype=float)
+    if not hasattr(camera, "get_phi"):
+        return {
+            "projection": "parallel",
+            "position": [*center[:2], center[2] + 10],
+            "focalPoint": [*center],
+            "viewUp": [0, 1, 0],
+            "viewAngle": 30,
+            "parallelScale": height / 2,
+            "windowCenter": [0, 0],
+        }
+    phi, theta, gamma = camera.get_phi(), camera.get_theta(), camera.get_gamma()
+    distance, zoom = camera.get_focal_distance(), camera.get_zoom()
+    away = np.array(
+        [np.sin(phi) * np.cos(theta), np.sin(phi) * np.sin(theta), np.cos(phi)]
+    )
+    up = np.array(
+        [-np.cos(phi) * np.cos(theta), -np.cos(phi) * np.sin(theta), np.sin(phi)]
+    )
+    right = np.cross(up, away)
+    return {
+        "projection": "perspective",
+        "position": [*(center + distance * away)],
+        "focalPoint": [*center],
+        "viewUp": [*(np.cos(gamma) * up + np.sin(gamma) * right)],
+        "viewAngle": 2 * np.degrees(np.arctan2(height / 2, distance * zoom)),
+        "parallelScale": height / 2 / zoom,
+        # Manim moves the picture once more by the center of the frame.
+        "windowCenter": [2 * center[0] / camera.frame_width, 2 * center[1] / height],
+    }
+
+
+def export_scene(scene, folder):
+    """Write a whole scene from scratch."""
+    shutil.rmtree(folder / "parts", ignore_errors=True)
+    (folder / "parts").mkdir(parents=True)
+    camera = scene.renderer.camera
+    pinned = getattr(camera, "fixed_in_frame_mobjects", set())
+    facing = getattr(camera, "fixed_orientation_mobjects", {})
+
+    def role(member):
+        if member in pinned:
+            return "screen"
+        return "billboard" if member in facing else "world"
+
+    blocks = []
+    foreground = scene.foreground_mobjects
+    drawn = [m for m in scene.mobjects if m not in foreground] + foreground
+    for mobject in sorted(drawn, key=lambda m: m.z_index):
+        members = [m for m in mobject.get_family() if len(m.points)]
+        pieces = [(mobject, members[0])] if members else []
+        if len({role(m) for m in members}) > 1:
+            pieces = []
+            for member in members:
+                alone = member.copy()
+                alone.submobjects = []
+                pieces.append((alone, member))
+        for piece, member in pieces:
+            data = reference_polydata(piece)
+            if not data.GetNumberOfCells():
+                continue
+            file = f"parts/{len(blocks)}.vtp"
+            writer = vtk.vtkXMLPolyDataWriter()
+            writer.SetFileName(str(folder / file))
+            writer.SetInputData(data)
+            writer.Write()
+            block = {
+                "file": file,
+                "name": type(mobject).__name__,
+                "space": role(member),
+            }
+            if block["space"] == "billboard":
+                block["center"] = [*map(float, facing[member]())]
+            blocks.append(block)
+
+    listed = "".join(
+        f'<DataSet index="{i}" file="{b["file"]}"/>' for i, b in enumerate(blocks)
+    )
+    name = type(scene).__name__
+    (folder / f"{name}_final.vtm").write_text(
+        '<VTKFile type="vtkMultiBlockDataSet" version="1.0">'
+        f"<vtkMultiBlockDataSet>{listed}</vtkMultiBlockDataSet></VTKFile>"
+    )
+    center = camera.frame_center
+    view = {
+        "version": 1,
+        "background": [*map(float, ManimColor(camera.background_color).to_rgb())],
+        "frame": [camera.frame_width, camera.frame_height],
+        "camera": view_of(camera),
+        "screen": {"center": [float(center[0]), float(center[1])]},
+        "objects": blocks,
+    }
+    (folder / "scene.json").write_text(json.dumps(view, default=float))

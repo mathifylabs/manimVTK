@@ -80,8 +80,7 @@ class TestExportSceneStatic:
         filepath = exporter.export_scene_static([])
 
         assert filepath.exists()
-        # Empty scene should create a vtp file
-        assert filepath.suffix == ".vtp"
+        assert filepath.suffix == ".vtm"
 
     def test_export_single_mobject_scene(self, tmp_path):
         """Test exporting a scene with a single mobject."""
@@ -91,8 +90,7 @@ class TestExportSceneStatic:
         filepath = exporter.export_scene_static([circle])
 
         assert filepath.exists()
-        # Single mobject uses .vtp
-        assert filepath.suffix == ".vtp"
+        assert filepath.suffix == ".vtm"
 
     def test_export_multiple_mobjects_scene(self, tmp_path):
         """Test exporting a scene with multiple mobjects."""
@@ -104,7 +102,6 @@ class TestExportSceneStatic:
         filepath = exporter.export_scene_static([circle, square, dot])
 
         assert filepath.exists()
-        # Multiple mobjects use .vtm (MultiBlock)
         assert filepath.suffix == ".vtm"
 
     def test_export_with_custom_filename(self, tmp_path):
@@ -334,7 +331,7 @@ class TestVGroupExport:
         filepath = exporter.export_scene_static([shapes])
 
         assert filepath.exists()
-        assert filepath.suffix == ".vtp"
+        assert filepath.suffix == ".vtm"
         # Check file has content (not empty)
         assert filepath.stat().st_size > 0
 
@@ -349,8 +346,8 @@ class TestVGroupExport:
 
         filepath = exporter.export_scene_static([shapes])
 
-        # Parse the VTP file to verify it has points
-        tree = ET.parse(filepath)
+        # Parse the only object's file to verify it has points
+        tree = ET.parse(tmp_path / "VGroupTest_final" / "VGroupTest_final_0.vtp")
         root = tree.getroot()
         assert root.tag == "VTKFile"
 
@@ -375,7 +372,7 @@ class TestVGroupExport:
         filepath = exporter.export_scene_static([all_shapes])
 
         assert filepath.exists()
-        assert filepath.suffix == ".vtp"
+        assert filepath.suffix == ".vtm"
         assert filepath.stat().st_size > 0
 
     def test_export_multiple_vgroups_as_multiblock(self, tmp_path):
@@ -390,7 +387,7 @@ class TestVGroupExport:
         filepath = exporter.export_scene_static([vg1, vg2])
 
         assert filepath.exists()
-        assert filepath.suffix == ".vtm"  # Multiple mobjects use MultiBlock
+        assert filepath.suffix == ".vtm"
 
     def test_export_vgroup_time_series(self, tmp_path):
         """Test VGroup export works in time series mode."""
@@ -419,4 +416,37 @@ class TestVGroupExport:
         filepath = exporter.export_scene_static([empty_group])
 
         assert filepath.exists()
-        # Empty VGroup should produce a valid but empty VTP file
+        # Empty VGroup should produce an entry file without objects
+
+
+class TestExportingFramesAgain:
+    """A new time series replaces the frames of the last one."""
+
+    def test_old_frames_are_removed(self, tmp_path):
+        for count in (5, 2):
+            exporter = VTKExporter(tmp_path, "Again")
+            for i in range(count):
+                exporter.export_frame([Circle()], time=i)
+        assert sorted(p.name for p in tmp_path.glob("*.vtp")) == [
+            "Again_00000.vtp",
+            "Again_00001.vtp",
+        ]
+
+    def test_helpers_do_not_remove_colors(self, tmp_path):
+        from manimvtk import ValueTracker
+
+        frame = VTKExporter(tmp_path, "Helper").export_frame(
+            [Circle(), ValueTracker(1)], time=0
+        )
+        assert 'Name="Colors"' in frame.read_text()
+
+
+def test_images_cause_a_warning(manim_caplog):
+    import numpy as np
+
+    from manimvtk import ImageMobject
+    from manimvtk.vtk import mobject_to_vtk_polydata
+
+    image = ImageMobject(np.zeros((2, 2), dtype=np.uint8))
+    assert mobject_to_vtk_polydata(image).GetNumberOfPoints() == 0
+    assert "does not support images" in manim_caplog.text

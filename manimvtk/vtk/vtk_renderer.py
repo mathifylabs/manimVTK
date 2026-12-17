@@ -28,6 +28,7 @@ from ..mobject.mobject import Mobject, _AnimationBuilder
 from ..scene.scene_file_writer import SceneFileWriter
 from ..utils.exceptions import EndSceneEarlyException
 from ..utils.iterables import list_update
+from .scene_view import mobjects_in_drawing_order
 from .vtk_exporter import VTKExporter
 from .vtk_mobject_adapter import mobject_to_vtk_polydata
 
@@ -128,9 +129,9 @@ class VTKRenderer:
         bool
             True if VTK offscreen rendering should be available.
         """
+        import ctypes
         import os
         import platform
-        import ctypes
 
         # Check for display (works on all Unix-like systems)
         display = os.environ.get("DISPLAY", "")
@@ -331,8 +332,7 @@ class VTKRenderer:
 
         # Export frame if time series is enabled
         if self.vtk_time_series and self._exporter is not None:
-            all_mobjects = list(scene.mobjects) + list(scene.foreground_mobjects)
-            self._exporter.export_frame(all_mobjects, self.time)
+            self._exporter.export_frame(mobjects_in_drawing_order(scene), self.time)
 
     def update_frame(
         self,
@@ -602,8 +602,7 @@ class VTKRenderer:
 
         # Export final VTK if enabled
         if self.vtk_export and self._exporter is not None:
-            all_mobjects = list(scene.mobjects) + list(scene.foreground_mobjects)
-            filepath = self._exporter.export_scene_static(all_mobjects)
+            filepath = self._exporter.export_scene(scene)
             logger.info(f"VTK static export: {filepath}")
 
         # Write PVD for time series
@@ -649,5 +648,6 @@ class VTKRenderer:
             vtk_dir = Path(config.get_dir("media_dir")) / "vtk" / scene.__class__.__name__
             self._exporter = VTKExporter(vtk_dir, scene.__class__.__name__)
 
-        all_mobjects = list(scene.mobjects) + list(scene.foreground_mobjects)
-        return self._exporter.export_scene_static(all_mobjects, path)
+        return self._exporter.export_scene_static(
+            mobjects_in_drawing_order(scene), path, scene.renderer.camera
+        )

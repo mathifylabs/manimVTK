@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import shutil
+
 import numpy as np
 import pytest
 from hypothesis import example, given
@@ -26,6 +28,7 @@ from manimvtk import (
     DoubleArrow,
     Ellipse,
     Line,
+    MathTex,
     NumberLine,
     Sector,
     Square,
@@ -140,6 +143,27 @@ def test_every_visible_part_is_exported(export, name, outlines):
                 assert gaps.max() < reach, (
                     f"{part} is missing near {anchors[gaps.argmax()]}"
                 )
+
+
+@pytest.mark.promise("FLAT-3")
+@given(bend=number(-0.5, 0.5), hole=st.sampled_from([0.0, 0.5]))
+@example(bend=0.4, hole=0.0)
+@example(bend=0.4, hole=0.5)
+def test_bent_shapes_are_filled_up_to_their_edge(export, bend, hole):
+    """A filled shape that is bent in space has no flat surface to compare with.
+
+    Its faces have to span its outline: complete from above, and touching every edge.
+    """
+    plate = Plate((Piece(True, 1.0, hole),))
+    shape = plate.build()
+    shape.points[:, 2] = bend * shape.points[:, 0] ** 2
+    mesh = oracles.read_mesh(export(shape))
+    for spot, filled in plate.spots():
+        assert len(oracles.triangles_at(mesh, spot)) == int(filled)
+    # Bending the control points does not give an exact parabola, so ask Manim for it.
+    edge = np.array([shape.point_from_proportion(t) for t in np.linspace(0, 1, 400)])
+    gaps, _ = cKDTree(edge).query(mesh.corners.reshape(-1, 3))
+    assert gaps.max() < 0.03, "a face does not touch the outline"
 
 
 # FLAT-4: pieces stay separate
@@ -349,4 +373,21 @@ def test_grouping_a_shape_changes_nothing(export, plate, outlines):
 def test_shape_matches_manim(export, name, outlines):
     drawn, exported = photograph(export, SHAPES[name], outlines)
     assert oracles.overlap(drawn, exported) > 0.98
+    assert oracles.color_difference(drawn, exported) < 10
+
+
+FORMULAS = {
+    "integral": r"\int_0^\infty e^{-x^2}\,dx = \frac{\sqrt{\pi}}{2}",
+    "matrix": r"\begin{bmatrix} a & b \\ c & d \end{bmatrix} \otimes \hat{\Phi}",
+}
+
+
+@pytest.mark.promise("FLAT-8")
+@pytest.mark.skipif(shutil.which("latex") is None, reason="needs LaTeX")
+@pytest.mark.parametrize("name", FORMULAS)
+def test_formula_matches_manim(export, name):
+    drawn, exported = photograph(export, lambda: MathTex(FORMULAS[name], font_size=110))
+    assert (drawn.max(axis=2) > 40).any(), "Manim drew nothing"
+    # Formulas have hairlines of about one pixel, where soft edges differ more.
+    assert oracles.overlap(drawn, exported) > 0.95
     assert oracles.color_difference(drawn, exported) < 10

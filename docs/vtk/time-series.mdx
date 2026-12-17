@@ -346,7 +346,9 @@ manimvtk -pqh scene.py MyScene --vtk-export --vtk-time-series
 **Output:**
 ```
 media/vtk/MyScene/
-├── MyScene_final.vtp        # Static export (final frame)
+├── MyScene_final.vtm        # Static export (final frame)
+├── MyScene_final/           # Objects of the static export
+├── scene.json               # Camera and background of the static export
 ├── MyScene.pvd              # Time series collection
 ├── MyScene_00000.vtp        # Time series frame 0
 ├── MyScene_00001.vtp        # Time series frame 1

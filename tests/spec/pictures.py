@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 
 from manimvtk import (
     BLUE,
+    DEGREES,
     DOWN,
     GREEN,
     LEFT,
@@ -18,16 +21,22 @@ from manimvtk import (
     Annulus,
     Arrow,
     Circle,
+    MovingCameraScene,
     NumberLine,
     Square,
     Surface,
     Text,
+    ThreeDScene,
     Torus,
     VGroup,
     VMobject,
+    config,
     tempconfig,
 )
 from manimvtk.camera.three_d_camera import ThreeDCamera
+from manimvtk.cli.render import commands
+from manimvtk.utils.iterables import list_update
+from manimvtk.vtk import VTKRenderer
 
 from . import oracles
 
@@ -101,3 +110,81 @@ SHAPES = {
     ),
     "self-crossing star": pentagram,
 }
+
+
+def export_like_a_user(scene_class, media_dir, renderer="cairo", write=None):
+    """Render a scene and export it as ``--vtk-export`` does.
+
+    Returns the scene and the path where its entry file should be. ``write`` replaces
+    the exporter of the library.
+    """
+    settings = {"media_dir": str(media_dir), "dry_run": True}
+    settings |= {"pixel_width": WIDTH, "pixel_height": HEIGHT}
+    name = scene_class.__name__
+    folder = Path(media_dir) / "vtk" / name
+    with tempconfig(settings):
+        if renderer == "vtk" and write is None:
+            config.renderer = "vtk"
+            try:
+                scene = scene_class(renderer=VTKRenderer(vtk_export=True))
+                scene.render()
+            finally:
+                config.renderer = "cairo"
+        else:
+            scene = scene_class()
+            scene.render()
+            if write is None:
+                commands._export_vtk_files(scene, True, False)
+            else:
+                write(scene, folder)
+    return scene, folder / f"{name}_final.vtm"
+
+
+def last_frame(scene) -> np.ndarray:
+    """The last frame of a rendered scene, as Manim draws it, without shading."""
+    camera = scene.renderer.camera
+    camera.should_apply_shading = False
+    size = {"pixel_width": WIDTH, "pixel_height": HEIGHT}
+    with tempconfig(size):
+        camera.reset()
+        camera.capture_mobjects(list_update(scene.mobjects, scene.foreground_mobjects))
+    return camera.pixel_array[:, :, :3].copy()
+
+
+class TiltedTorus(ThreeDScene):
+    """A title pinned to the screen and a label that faces the viewer."""
+
+    def construct(self):
+        self.set_camera_orientation(phi=65 * DEGREES, theta=-40 * DEGREES, zoom=0.9)
+        self.add(
+            Torus(major_radius=2, minor_radius=0.7, resolution=(32, 16), stroke_width=0)
+        )
+        self.add_fixed_in_frame_mobjects(Text("Torus").to_corner(UP + LEFT))
+        label = Text("R = 2", color=YELLOW).move_to([3.2, 0, 1])
+        self.add_fixed_orientation_mobjects(label)
+
+
+class RolledView(ThreeDScene):
+    """A camera that is rolled, zoomed and moved."""
+
+    def construct(self):
+        self.set_camera_orientation(
+            phi=50 * DEGREES,
+            theta=30 * DEGREES,
+            gamma=20 * DEGREES,
+            zoom=1.3,
+            frame_center=[0.5, -0.4, 0.3],
+        )
+        self.add(SURFACES["tilted saddle"]())
+        self.add_fixed_in_frame_mobjects(Text("Saddle").to_corner(DOWN + LEFT))
+
+
+class CloseUp(MovingCameraScene):
+    """A flat scene seen through a smaller frame that has moved."""
+
+    def construct(self):
+        self.camera.frame.scale(0.6).shift(RIGHT + 0.5 * UP)
+        self.add(Circle(color=RED, fill_opacity=1), SHAPES["letters"]())
+
+
+SCENES = {scene.__name__: scene for scene in (TiltedTorus, RolledView, CloseUp)}

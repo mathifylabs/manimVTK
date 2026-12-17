@@ -58,21 +58,22 @@ def _export_vtk_files(scene: Scene, vtk_export: bool, vtk_time_series: bool) -> 
     if not vtk_export and not vtk_time_series:
         return
 
+    from manimvtk.vtk.scene_view import mobjects_in_drawing_order
     from manimvtk.vtk.vtk_exporter import VTKExporter
 
     vtk_dir = Path(config.get_dir("media_dir")) / "vtk" / scene.__class__.__name__
     exporter = VTKExporter(vtk_dir, scene.__class__.__name__)
 
-    all_mobjects = list(scene.mobjects) + list(scene.foreground_mobjects)
-
     if vtk_export:
-        filepath = exporter.export_scene_static(all_mobjects)
+        filepath = exporter.export_scene(scene)
         logger.info(f"VTK static export: {filepath}")
 
     if vtk_time_series:
         # For time series with Cairo, we can only export the final frame
         # since Cairo doesn't have frame-by-frame hooks like VTK renderer
-        exporter.export_frame(all_mobjects, time=0.0, frame_number=0)
+        exporter.export_frame(
+            mobjects_in_drawing_order(scene), time=0.0, frame_number=0
+        )
         pvd_path = exporter.write_pvd()
         logger.info(f"VTK time series export: {pvd_path}")
         html_path = exporter.generate_html_viewer()

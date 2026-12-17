@@ -81,6 +81,41 @@ title = "Looks like Manim"
 promise = "With its outline thickness applied, the exported file matches the picture Manim draws."
 known_broken = []
 
+[FILE-1]
+title = "One entry file"
+promise = "Every export has exactly one entry file, named <Scene>_final.vtm, with one object, many or none."
+known_broken = []
+
+[FILE-2]
+title = "Every object once, in order"
+promise = "The entry file lists every visible object once, in the order in which Manim draws them."
+known_broken = []
+
+[FILE-3]
+title = "No leftovers"
+promise = "Exporting a scene again leaves nothing behind from the last export, and touches no other files."
+known_broken = []
+
+[VIEW-1]
+title = "Opens from the right angle"
+promise = "An export says from which angle, position and zoom the scene was last seen, in scene.json."
+known_broken = []
+
+[VIEW-2]
+title = "Pinned titles"
+promise = "Objects pinned to the screen are marked as pinned, also inside groups."
+known_broken = []
+
+[VIEW-3]
+title = "Labels that face the viewer"
+promise = "Labels that always face the viewer are marked, with the point that they turn around."
+known_broken = []
+
+[VIEW-4]
+title = "Background colour"
+promise = "The background colour of the scene is exported."
+known_broken = []
+
 # Corruptions that the checks must notice. This list may only get longer.
 [sabotage]
 must_catch = [
