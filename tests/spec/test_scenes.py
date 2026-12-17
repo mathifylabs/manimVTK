@@ -1,0 +1,299 @@
+"""Checks for the FILE and VIEW promises. See promises.toml for what each one means."""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+from hypothesis import example, given
+from hypothesis import strategies as st
+
+from manimvtk import (
+    RIGHT,
+    UP,
+    Circle,
+    Dot,
+    FadeOut,
+    ManimColor,
+    MovingCameraScene,
+    Scene,
+    Sphere,
+    Square,
+    Text,
+    ThreeDScene,
+    Triangle,
+    ValueTracker,
+    VGroup,
+    tempconfig,
+)
+
+from . import oracles
+from .pictures import HEIGHT, SCENES, WIDTH, last_frame
+from .strategies import colors, number
+
+
+def scene_with(*make, name="Example", base=Scene):
+    """A scene class that adds what the given functions return."""
+
+    def construct(self):
+        for one in make:
+            self.add(one())
+
+    return type(name, (base,), {"construct": construct})
+
+
+class Faded(Scene):
+    def construct(self):
+        circle = Circle()
+        self.add(circle)
+        self.play(FadeOut(circle), run_time=0.1)
+
+
+class OnlyForeground(Scene):
+    def construct(self):
+        self.add_foreground_mobjects(Circle())
+
+
+CONTENTS = {
+    "none": (scene_with(), 0),
+    "faded out": (Faded, 0),
+    "one": (scene_with(Circle), 1),
+    "three": (scene_with(Circle, Square, Triangle), 3),
+    "group": (scene_with(lambda: VGroup(Circle(), Square())), 1),
+    "foreground": (OnlyForeground, 1),
+}
+
+
+# FILE-1: one entry file
+
+
+@pytest.mark.promise("FILE-1")
+@pytest.mark.parametrize("renderer", ["cairo", "vtk"])
+@pytest.mark.parametrize("name", CONTENTS)
+def test_one_entry_file(export_scene, name, renderer):
+    scene_class, count = CONTENTS[name]
+    _, entry = export_scene(scene_class, renderer)
+    assert [path.name for path in entry.parent.rglob("*.vtm")] == [entry.name]
+    scene = oracles.open_scene(entry)
+    assert len(scene.files) == count
+    on_disk = {
+        p.relative_to(entry.parent).as_posix() for p in entry.parent.rglob("*.vtp")
+    }
+    assert on_disk == set(scene.files), "files on disk and in the entry file differ"
+
+
+# FILE-2: every object once, in order
+
+
+things = st.lists(
+    st.tuples(
+        st.sampled_from([0, 0, 1, 2]),  # z index
+        st.booleans(),  # in the foreground
+        st.sampled_from(["shown", "shown", "transparent", "empty"]),
+    ),
+    max_size=6,
+)
+
+
+@pytest.mark.promise("FILE-2")
+@given(things=things)
+@example(things=[(0, True, "shown"), (0, False, "shown")])
+@example(things=[(2, False, "shown"), (0, False, "shown"), (1, False, "shown")])
+def test_every_visible_object_once_in_order(export_scene, things):
+    class Example(Scene):
+        def construct(self):
+            for i, (z_index, foreground, kind) in enumerate(things):
+                mobject = {
+                    "shown": lambda: Square(0.5, fill_opacity=1),
+                    "transparent": lambda: Square(
+                        0.5, fill_opacity=0, stroke_opacity=0
+                    ),
+                    "empty": VGroup,
+                }[kind]()
+                # The position tells objects apart.
+                mobject.shift(i * RIGHT).set_z_index(z_index)
+                add = self.add_foreground_mobjects if foreground else self.add
+                add(mobject)
+            self.add(ValueTracker(3))
+
+    _, entry = export_scene(Example)
+    scene = oracles.open_scene(entry)
+    found = []
+    for file in scene.files:
+        low, high = oracles.bounds(oracles.read_mesh(entry.parent / file))
+        found.append(round((low[0] + high[0]) / 2))
+    shown = [i for i, thing in enumerate(things) if thing[2] == "shown"]
+    # Manim draws the foreground after the rest, and higher z indices after lower ones.
+    assert found == sorted(shown, key=lambda i: (things[i][0], things[i][1], i))
+    if scene.view is not None:
+        assert [item["file"] for item in scene.objects()] == scene.files
+
+
+# FILE-3: no leftovers
+
+
+@pytest.mark.promise("FILE-3")
+@pytest.mark.parametrize("later", [0, 1, 2])
+def test_exporting_again_leaves_nothing_behind(export_scene, later):
+    shapes = [Circle, Square, Triangle, Dot]
+    _, entry = export_scene(scene_with(*shapes))
+    (entry.parent / "my notes.txt").write_text("keep")
+    (entry.parent / "my mesh.vtp").write_text("keep")
+    export_scene(scene_with(*shapes[:later]))
+    scene = oracles.open_scene(entry)
+    assert len(scene.files) == later
+    kept = {"my notes.txt", "my mesh.vtp", entry.name, "scene.json", *scene.files}
+    files = (path for path in entry.parent.rglob("*") if path.is_file())
+    assert {path.relative_to(entry.parent).as_posix() for path in files} <= kept
+    assert (entry.parent / "my mesh.vtp").read_text() == "keep"
+
+
+# VIEW-1: opens from the right angle
+
+
+SPOTS = np.random.default_rng(2).uniform(-2, 2, (20, 3))
+
+
+@pytest.mark.promise("VIEW-1")
+@given(
+    phi=number(0, 3.1),
+    theta=number(-6, 6),
+    gamma=number(-3, 3),
+    zoom=number(0.3, 3),
+    distance=number(8, 40),
+    center=st.tuples(*[number(-2, 2)] * 3),
+)
+@example(phi=0, theta=-1.5708, gamma=0, zoom=1, distance=20, center=(0, 0, 0))
+@example(phi=1.2, theta=0.5, gamma=0, zoom=1, distance=20, center=(0, 0, 0))
+def test_3d_camera(export_scene, phi, theta, gamma, zoom, distance, center):
+    class Example(ThreeDScene):
+        def construct(self):
+            self.set_camera_orientation(
+                phi=phi,
+                theta=theta,
+                gamma=gamma,
+                zoom=zoom,
+                focal_distance=distance,
+                frame_center=center,
+            )
+            self.add(Dot())
+
+    scene, entry = export_scene(Example)
+    view = oracles.open_scene(entry).view
+    assert view is not None, "there is no scene.json"
+    camera = scene.renderer.camera
+    camera.reset_rotation_matrix()
+    # Manim projects and then moves the picture by the center of the frame once more.
+    drawn = camera.project_points(SPOTS.copy())[:, :2] - camera.frame_center[:2]
+    half = np.array([camera.frame_width, camera.frame_height]) / 2
+    np.testing.assert_allclose(oracles.project(view, SPOTS), drawn / half, atol=1e-4)
+
+
+@pytest.mark.promise("VIEW-1")
+@given(factor=number(0.2, 3), center=st.tuples(number(-5, 5), number(-5, 5)))
+def test_2d_camera(export_scene, factor, center):
+    class Example(MovingCameraScene):
+        def construct(self):
+            self.camera.frame.scale(factor).move_to([*center, 0])
+            self.add(Dot())
+
+    scene, entry = export_scene(Example)
+    view = oracles.open_scene(entry).view
+    assert view is not None, "there is no scene.json"
+    frame = scene.camera.frame
+    flat = SPOTS * [1, 1, 0]
+    drawn = (flat - frame.get_center())[:, :2] / [frame.width / 2, frame.height / 2]
+    np.testing.assert_allclose(oracles.project(view, flat), drawn, atol=1e-4)
+
+
+@pytest.mark.promise("VIEW-1")
+@pytest.mark.parametrize("name", SCENES)
+@pytest.mark.parametrize("renderer", ["cairo", "vtk"])
+def test_opens_like_the_last_frame(export_scene, name, renderer):
+    scene, entry = export_scene(SCENES[name], renderer)
+    drawn = last_frame(scene)
+    opened = oracles.scene_picture(oracles.open_scene(entry), WIDTH, HEIGHT)
+    assert oracles.overlap(drawn, opened) > 0.97
+    assert oracles.color_difference(drawn, opened) < 10
+
+
+# VIEW-2 and VIEW-3: pinned titles and labels that face the viewer
+
+
+class Pinned(ThreeDScene):
+    grouped = False
+
+    def construct(self):
+        title, ball = Text("Title").to_edge(UP), Sphere(resolution=4)
+        self.set_camera_orientation(phi=1, theta=0.5)
+        self.add(VGroup(ball, title) if self.grouped else ball)
+        self.camera.add_fixed_in_frame_mobjects(title)
+        if not self.grouped:
+            self.add(title)
+
+
+class PinnedInGroup(Pinned):
+    grouped = True
+
+
+def places(entry, space):
+    """The boxes around everything that is marked in one way."""
+    marked = [i for i in oracles.open_scene(entry).objects() if i["space"] == space]
+    corners = [
+        oracles.bounds(oracles.read_mesh(entry.parent / i["file"])) for i in marked
+    ]
+    assert corners, f"nothing is marked as {space}"
+    return (
+        marked,
+        np.array([c[0] for c in corners]).min(0),
+        np.max([c[1] for c in corners], 0),
+    )
+
+
+@pytest.mark.promise("VIEW-2")
+@pytest.mark.parametrize("scene_class", [Pinned, PinnedInGroup])
+def test_pinned_objects_are_marked(export_scene, scene_class):
+    _, entry = export_scene(scene_class)
+    _, low, high = places(entry, "screen")
+    title = Text("Title").to_edge(UP)
+    np.testing.assert_allclose(low[:2], title.get_corner([-1, -1, 0])[:2], atol=0.01)
+    np.testing.assert_allclose(high[:2], title.get_corner([1, 1, 0])[:2], atol=0.01)
+    _, low, high = places(entry, "world")
+    assert (low, high) == (
+        pytest.approx([-1] * 3, abs=0.3),
+        pytest.approx([1] * 3, abs=0.3),
+    )
+
+
+@pytest.mark.promise("VIEW-3")
+@given(spot=st.tuples(*[number(-3, 3)] * 3), own_center=st.booleans())
+def test_facing_labels_are_marked(export_scene, spot, own_center):
+    class Example(ThreeDScene):
+        def construct(self):
+            label = Text("R = 2").move_to(spot)
+            options = (
+                {} if own_center else {"center_func": lambda: np.array([1.0, 2, 3])}
+            )
+            self.add(Sphere(resolution=2))
+            self.add_fixed_orientation_mobjects(label, **options)
+
+    _, entry = export_scene(Example)
+    marked, low, high = places(entry, "billboard")
+    np.testing.assert_allclose((low + high) / 2, spot, atol=0.01)
+    for item in marked:
+        wanted = spot if own_center else [1, 2, 3]
+        np.testing.assert_allclose(item["center"], wanted, atol=0.01)
+    places(entry, "world")
+
+
+# VIEW-4: background colour
+
+
+@pytest.mark.promise("VIEW-4")
+@given(color=colors)
+@example(color=ManimColor("#123456"))
+def test_background_color(export_scene, color):
+    with tempconfig({"background_color": color}):
+        _, entry = export_scene(scene_with(Dot))
+    view = oracles.open_scene(entry).view
+    assert view is not None, "there is no scene.json"
+    np.testing.assert_allclose(view["background"], color.to_rgb(), atol=1e-3)

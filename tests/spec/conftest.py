@@ -7,13 +7,13 @@ from pathlib import Path
 
 import pytest
 import tomllib
-from hypothesis import HealthCheck, settings
+from hypothesis import HealthCheck, Phase, settings
 
 import manimvtk.vtk.vtk_exporter as exporter_module
 from manimvtk import tempconfig
 from manimvtk.vtk import vtk_mobject_adapter
 
-from . import reference, sabotage
+from . import pictures, reference, sabotage
 
 PROMISES = tomllib.loads((Path(__file__).parent / "promises.toml").read_text())
 PROMISES.pop("sabotage")
@@ -30,8 +30,27 @@ settings.register_profile(
 settings.load_profile("spec")
 
 
+def pytest_configure(config):
+    if config.getoption("--sabotage"):
+        # One failure is enough, so do not look for the simplest one.
+        settings.register_profile(
+            "sabotage",
+            settings.get_profile("spec"),
+            phases=[Phase.explicit, Phase.generate],
+        )
+        settings.load_profile("sabotage")
+
+
 def pytest_collection_modifyitems(config, items):
     judging_library = config.getoption("--exporter") == "library"
+    if name := config.getoption("--sabotage"):
+        # Checks that fail anyway cannot notice anything. Start with the likely ones.
+        broken = {c for p in PROMISES.values() for c in p["known_broken"]}
+        likely = "test_scenes" if name in sabotage.SCENE else "test_surfaces"
+        items[:] = sorted(
+            (i for i in items if not (judging_library and i.name in broken)),
+            key=lambda i: likely not in i.nodeid,
+        )
     for item in items:
         marker = item.get_closest_marker("promise")
         if marker is None:
@@ -88,7 +107,7 @@ def _choose_exporter(request, monkeypatch):
                 attach,
                 lambda data, label, values, _f=original: _f(data, label, spoil(values)),
             )
-    elif name:
+    elif name and name not in sabotage.SCENE:
         raise pytest.UsageError(f"unknown sabotage: {name}")
     monkeypatch.setattr(exporter_module, "mobject_to_vtk_polydata", convert)
 
@@ -101,5 +120,23 @@ def export(tmp_path):
     def run(mobject, name=None, outlines=None):
         with tempconfig({"vtk_outlines": outlines} if outlines else {}):
             return exporter.export_mobject(mobject, name)
+
+    return run
+
+
+@pytest.fixture
+def export_scene(request, tmp_path):
+    """Render a scene and export it as ``--vtk-export`` does. Returns scene and entry file."""
+
+    def run(scene_class, renderer="cairo"):
+        judging_reference = request.config.getoption("--exporter") == "reference"
+        write = reference.export_scene if judging_reference else None
+        scene, entry = pictures.export_like_a_user(
+            scene_class, tmp_path, renderer, write
+        )
+        corrupt = sabotage.SCENE.get(request.config.getoption("--sabotage"))
+        if corrupt:
+            corrupt(entry)
+        return scene, entry
 
     return run

@@ -7,6 +7,10 @@ working when the exporter is rewritten.
 
 from __future__ import annotations
 
+import json
+import shutil
+from xml.etree import ElementTree
+
 import vtk
 
 
@@ -109,4 +113,82 @@ DATA = {
     "data shifted by one point": lambda values: list(values[1:]) + list(values[:1]),
 }
 
-NAMES = [*EXPORT, *DATA]
+
+def _edit_view(edit):
+    """Corrupt scene.json."""
+
+    def corrupt(entry):
+        path = entry.parent / "scene.json"
+        if path.exists():
+            view = json.loads(path.read_text())
+            edit(view)
+            path.write_text(json.dumps(view))
+
+    return corrupt
+
+
+def _edit_list(edit):
+    """Corrupt the list of objects, in the entry file and in scene.json."""
+
+    def corrupt(entry):
+        if not entry.exists():
+            return
+        tree = ElementTree.parse(entry)
+        parent = tree.getroot()[0]
+        blocks = list(parent)
+        for block in blocks:
+            parent.remove(block)
+        parent.extend(edit(blocks))
+        tree.write(entry)
+        _edit_view(lambda view: view.update(objects=edit(view["objects"])))(entry)
+
+    return corrupt
+
+
+def _leave_a_file(entry):
+    for piece in list(entry.parent.rglob("*.vtp"))[:1]:
+        shutil.copy(piece, piece.with_name("leftover_7.vtp"))
+
+
+def _turn_camera(view):
+    x, y, z = view["camera"]["position"]
+    view["camera"]["position"] = [x + 0.03 * z - 0.03 * y, y + 0.03 * x, z - 0.03 * x]
+
+
+def _look_down(view):
+    view["camera"].update(position=[0, 0, 20], focalPoint=[0, 0, 0], viewUp=[0, 1, 0])
+
+
+def _lose_zoom(view):
+    view["camera"].update(viewAngle=22.62, parallelScale=4.0)
+
+
+def _all_in_world(view):
+    for item in view["objects"]:
+        item["space"] = "world"
+
+
+def _centers_at_origin(view):
+    for item in view["objects"]:
+        if "center" in item:
+            item["center"] = [0, 0, 0]
+
+
+# These act on the finished files of a whole scene.
+SCENE = {
+    "no entry file": lambda entry: entry.unlink(missing_ok=True),
+    "last object not listed": _edit_list(lambda items: items[:-1]),
+    "first object listed twice": _edit_list(lambda items: items[:1] + items),
+    "objects listed backwards": _edit_list(lambda items: items[::-1]),
+    "file left behind": _leave_a_file,
+    "camera looks straight down": _edit_view(_look_down),
+    "camera turned slightly": _edit_view(_turn_camera),
+    "zoom lost": _edit_view(_lose_zoom),
+    "pins and labels not marked": _edit_view(_all_in_world),
+    "labels turn around the wrong point": _edit_view(_centers_at_origin),
+    "background always black": _edit_view(
+        lambda view: view.update(background=[0, 0, 0])
+    ),
+}
+
+NAMES = [*EXPORT, *DATA, *SCENE]

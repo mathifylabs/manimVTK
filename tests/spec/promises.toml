@@ -81,6 +81,74 @@ title = "Looks like Manim"
 promise = "With its outline thickness applied, the exported file matches the picture Manim draws."
 known_broken = []
 
+[FILE-1]
+title = "One entry file"
+promise = "Every export has exactly one entry file, named <Scene>_final.vtm, with one object, many or none."
+known_broken = [
+    "test_one_entry_file[faded out-cairo]",
+    "test_one_entry_file[faded out-vtk]",
+    "test_one_entry_file[foreground-cairo]",
+    "test_one_entry_file[foreground-vtk]",
+    "test_one_entry_file[group-cairo]",
+    "test_one_entry_file[group-vtk]",
+    "test_one_entry_file[none-cairo]",
+    "test_one_entry_file[none-vtk]",
+    "test_one_entry_file[one-cairo]",
+    "test_one_entry_file[one-vtk]",
+]
+
+[FILE-2]
+title = "Every object once, in order"
+promise = "The entry file lists every visible object once, in the order in which Manim draws them."
+known_broken = [
+    "test_every_visible_object_once_in_order",
+]
+
+[FILE-3]
+title = "No leftovers"
+promise = "Exporting a scene again leaves nothing behind from the last export, and touches no other files."
+known_broken = [
+    "test_exporting_again_leaves_nothing_behind[0]",
+    "test_exporting_again_leaves_nothing_behind[1]",
+    "test_exporting_again_leaves_nothing_behind[2]",
+]
+
+[VIEW-1]
+title = "Opens from the right angle"
+promise = "An export says from which angle, position and zoom the scene was last seen, in scene.json."
+known_broken = [
+    "test_2d_camera",
+    "test_3d_camera",
+    "test_opens_like_the_last_frame[cairo-CloseUp]",
+    "test_opens_like_the_last_frame[cairo-RolledView]",
+    "test_opens_like_the_last_frame[cairo-TiltedTorus]",
+    "test_opens_like_the_last_frame[vtk-CloseUp]",
+    "test_opens_like_the_last_frame[vtk-RolledView]",
+    "test_opens_like_the_last_frame[vtk-TiltedTorus]",
+]
+
+[VIEW-2]
+title = "Pinned titles"
+promise = "Objects pinned to the screen are marked as pinned, also inside groups."
+known_broken = [
+    "test_pinned_objects_are_marked[PinnedInGroup]",
+    "test_pinned_objects_are_marked[Pinned]",
+]
+
+[VIEW-3]
+title = "Labels that face the viewer"
+promise = "Labels that always face the viewer are marked, with the point that they turn around."
+known_broken = [
+    "test_facing_labels_are_marked",
+]
+
+[VIEW-4]
+title = "Background colour"
+promise = "The background colour of the scene is exported."
+known_broken = [
+    "test_background_color",
+]
+
 # Corruptions that the checks must notice. This list may only get longer.
 [sabotage]
 must_catch = [

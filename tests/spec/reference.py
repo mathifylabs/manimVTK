@@ -7,6 +7,9 @@ share its methods with the real exporter.
 
 from __future__ import annotations
 
+import json
+import shutil
+
 import numpy as np
 import vtk
 
@@ -221,3 +224,101 @@ def reference_polydata(mobject):
 
     visit(mobject)
     return sheet.polydata()
+
+
+def view_of(camera):
+    """The camera, from its angles instead of its rotation matrix."""
+    height = camera.frame_height
+    center = np.array(camera.frame_center, dtype=float)
+    if not hasattr(camera, "get_phi"):
+        return {
+            "projection": "parallel",
+            "position": [*center[:2], center[2] + 10],
+            "focalPoint": [*center],
+            "viewUp": [0, 1, 0],
+            "viewAngle": 30,
+            "parallelScale": height / 2,
+            "windowCenter": [0, 0],
+        }
+    phi, theta, gamma = camera.get_phi(), camera.get_theta(), camera.get_gamma()
+    distance, zoom = camera.get_focal_distance(), camera.get_zoom()
+    away = np.array(
+        [np.sin(phi) * np.cos(theta), np.sin(phi) * np.sin(theta), np.cos(phi)]
+    )
+    up = np.array(
+        [-np.cos(phi) * np.cos(theta), -np.cos(phi) * np.sin(theta), np.sin(phi)]
+    )
+    right = np.cross(up, away)
+    return {
+        "projection": "perspective",
+        "position": [*(center + distance * away)],
+        "focalPoint": [*center],
+        "viewUp": [*(np.cos(gamma) * up + np.sin(gamma) * right)],
+        "viewAngle": 2 * np.degrees(np.arctan2(height / 2, distance * zoom)),
+        "parallelScale": height / 2 / zoom,
+        # Manim moves the picture once more by the center of the frame.
+        "windowCenter": [2 * center[0] / camera.frame_width, 2 * center[1] / height],
+    }
+
+
+def export_scene(scene, folder):
+    """Write a whole scene from scratch."""
+    shutil.rmtree(folder / "parts", ignore_errors=True)
+    (folder / "parts").mkdir(parents=True)
+    camera = scene.renderer.camera
+    pinned = getattr(camera, "fixed_in_frame_mobjects", set())
+    facing = getattr(camera, "fixed_orientation_mobjects", {})
+
+    def role(member):
+        if member in pinned:
+            return "screen"
+        return "billboard" if member in facing else "world"
+
+    blocks = []
+    foreground = scene.foreground_mobjects
+    drawn = [m for m in scene.mobjects if m not in foreground] + foreground
+    for mobject in sorted(drawn, key=lambda m: m.z_index):
+        members = [m for m in mobject.get_family() if len(m.points)]
+        pieces = [(mobject, members[0])] if members else []
+        if len({role(m) for m in members}) > 1:
+            pieces = []
+            for member in members:
+                alone = member.copy()
+                alone.submobjects = []
+                pieces.append((alone, member))
+        for piece, member in pieces:
+            data = reference_polydata(piece)
+            if not data.GetNumberOfCells():
+                continue
+            file = f"parts/{len(blocks)}.vtp"
+            writer = vtk.vtkXMLPolyDataWriter()
+            writer.SetFileName(str(folder / file))
+            writer.SetInputData(data)
+            writer.Write()
+            block = {
+                "file": file,
+                "name": type(mobject).__name__,
+                "space": role(member),
+            }
+            if block["space"] == "billboard":
+                block["center"] = [*map(float, facing[member]())]
+            blocks.append(block)
+
+    listed = "".join(
+        f'<DataSet index="{i}" file="{b["file"]}"/>' for i, b in enumerate(blocks)
+    )
+    name = type(scene).__name__
+    (folder / f"{name}_final.vtm").write_text(
+        '<VTKFile type="vtkMultiBlockDataSet" version="1.0">'
+        f"<vtkMultiBlockDataSet>{listed}</vtkMultiBlockDataSet></VTKFile>"
+    )
+    center = camera.frame_center
+    view = {
+        "version": 1,
+        "background": [*map(float, config.background_color.to_rgb())],
+        "frame": [camera.frame_width, camera.frame_height],
+        "camera": view_of(camera),
+        "screen": {"center": [float(center[0]), float(center[1])]},
+        "objects": blocks,
+    }
+    (folder / "scene.json").write_text(json.dumps(view, default=float))

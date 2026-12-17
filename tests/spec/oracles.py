@@ -6,9 +6,11 @@ thing it judges.
 
 from __future__ import annotations
 
+import json
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
+from xml.etree import ElementTree
 
 import numpy as np
 import vtk
@@ -246,3 +248,136 @@ def color_difference(first: np.ndarray, second: np.ndarray) -> float:
     if not both.any():
         return 255.0
     return float(np.abs(first[both].astype(float) - second[both]).mean())
+
+
+@dataclass
+class OpenedScene:
+    """An exported scene, read the way a viewer would read it."""
+
+    folder: Path
+    files: list[str]  # In the order of the entry file.
+    view: dict | None  # The contents of scene.json.
+
+    def objects(self) -> list[dict]:
+        assert self.view is not None, "there is no scene.json"
+        return self.view["objects"]
+
+
+def open_scene(entry: Path) -> OpenedScene:
+    assert entry.exists(), f"there is no entry file {entry.name}"
+    listed = ElementTree.parse(entry).getroot().iter("DataSet")
+    files = [item.get("file") for item in listed if item.get("file")]
+    view = entry.parent / "scene.json"
+    return OpenedScene(
+        entry.parent, files, json.loads(view.read_text()) if view.exists() else None
+    )
+
+
+def vtk_camera(view: dict | None):
+    """A VTK camera set up from scene.json, or looking straight down without one."""
+    camera = vtk.vtkCamera()
+    if view is None:
+        camera.ParallelProjectionOn()
+        camera.SetPosition(0, 0, 100)
+        camera.SetParallelScale(4)
+        camera.SetClippingRange(0.1, 1000)
+        return camera
+    state = view["camera"]
+    camera.SetParallelProjection(state["projection"] == "parallel")
+    camera.SetPosition(state["position"])
+    camera.SetFocalPoint(state["focalPoint"])
+    camera.SetViewUp(state["viewUp"])
+    camera.SetViewAngle(state["viewAngle"])
+    camera.SetParallelScale(state["parallelScale"])
+    camera.SetWindowCenter(*state["windowCenter"])
+    camera.SetClippingRange(0.1, 1000)
+    return camera
+
+
+def project(view: dict, points: np.ndarray) -> np.ndarray:
+    """Where points appear, as shares of half the width and height of the picture."""
+    width, height = view["frame"]
+    matrix = vtk_camera(view).GetCompositeProjectionTransformMatrix(
+        width / height, -1, 1
+    )
+    matrix = np.array([[matrix.GetElement(i, j) for j in range(4)] for i in range(4)])
+    seen = np.hstack([points, np.ones((len(points), 1))]) @ matrix.T
+    return seen[:, :2] / seen[:, 3:]
+
+
+def _facing(points, center, camera, height):
+    """Turn a label towards the camera, at the size it has on the screen."""
+    center = np.array(center)
+    position, focus = np.array(camera.GetPosition()), np.array(camera.GetFocalPoint())
+    back = (position - focus) / np.linalg.norm(position - focus)
+    right = np.cross(camera.GetViewUp(), back)
+    right /= np.linalg.norm(right)
+    axes = np.array([right, np.cross(back, right), back])
+    scale = 1.0
+    if not camera.GetParallelProjection():
+        away = (position - center) @ back
+        scale = 2 * away * np.tan(np.radians(camera.GetViewAngle()) / 2) / height
+    return center + scale * (points - center) @ axes
+
+
+def scene_picture(scene: OpenedScene, width: int, height: int) -> np.ndarray:
+    """Open an exported scene in a small viewer. Returns RGB pixels.
+
+    Without a scene.json, it does what most viewers do: look straight down on black.
+    """
+    camera = vtk_camera(scene.view)
+    world, screen = vtk.vtkRenderer(), vtk.vtkRenderer()
+    world.SetActiveCamera(camera)
+    screen.SetLayer(1)
+    frame_height = 8.0
+    roles = {}
+    if scene.view is not None:
+        world.SetBackground(scene.view["background"])
+        frame_height = scene.view["frame"][1]
+        roles = {item["file"]: item for item in scene.view["objects"]}
+        flat = screen.GetActiveCamera()
+        flat.ParallelProjectionOn()
+        x, y = scene.view["screen"]["center"]
+        flat.SetPosition(x, y, 100)
+        flat.SetFocalPoint(x, y, 0)
+        flat.SetParallelScale(frame_height / 2)
+        flat.SetClippingRange(0.1, 1000)
+
+    for file in scene.files:
+        data = read_polydata(scene.folder / file)
+        role = roles.get(file, {"space": "world"})
+        if role["space"] == "billboard":
+            points = vtk_to_numpy(data.GetPoints().GetData()).astype(float)
+            turned = _facing(points, role["center"], camera, frame_height)
+            moved = vtk.vtkPoints()
+            for point in turned:
+                moved.InsertNextPoint(point)
+            data.SetPoints(moved)
+        shown = [data]
+        if data.GetNumberOfLines():
+            shown.append(_thick_lines(data))
+        for part in shown:
+            mapper = vtk.vtkPolyDataMapper()
+            mapper.SetInputData(part)
+            mapper.SetScalarModeToUsePointFieldData()
+            mapper.SelectColorArray("Colors")
+            actor = vtk.vtkActor()
+            actor.SetMapper(mapper)
+            actor.GetProperty().LightingOff()
+            (screen if role["space"] == "screen" else world).AddActor(actor)
+
+    window = vtk.vtkRenderWindow()
+    window.SetOffScreenRendering(1)
+    window.SetMultiSamples(0)
+    window.SetNumberOfLayers(2)
+    window.SetSize(4 * width, 4 * height)
+    window.AddRenderer(world)
+    window.AddRenderer(screen)
+    window.Render()
+    grab = vtk.vtkWindowToImageFilter()
+    grab.SetInput(window)
+    grab.ReadFrontBufferOff()
+    grab.Update()
+    pixels = vtk_to_numpy(grab.GetOutput().GetPointData().GetScalars())
+    large = pixels.reshape(height, 4, width, 4, -1)[::-1, ::-1, :, :, :3]
+    return large.mean(axis=(1, 3)).round().astype(np.uint8)
