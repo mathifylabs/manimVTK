@@ -183,6 +183,22 @@ def _thick_lines(data):
     return tubes.GetOutput()
 
 
+def _with_solid_lines(data) -> list:
+    """Split a file into everything but its lines, and the lines as solid tubes.
+
+    Lines are not drawn as such, because the software graphics driver on the Windows
+    test machines crashes on wide lines.
+    """
+    if not data.GetNumberOfLines():
+        return [data]
+    if data.GetPointData().GetArray("LineWidth") is None:
+        return [data]
+    rest = vtk.vtkPolyData()
+    rest.ShallowCopy(data)
+    rest.SetLines(None)
+    return [rest, _thick_lines(data)]
+
+
 def picture(
     path: Path, width: int, height: int, frame_height: float, thick: bool = False
 ) -> np.ndarray:
@@ -192,13 +208,7 @@ def picture(
     ignore it and draw every line one pixel wide.
     """
     data = read_polydata(path)
-    shown = [data]
-    if (
-        thick
-        and data.GetNumberOfLines()
-        and data.GetPointData().GetArray("LineWidth") is not None
-    ):
-        shown.append(_thick_lines(data))
+    shown = _with_solid_lines(data) if thick else [data]
 
     renderer = vtk.vtkRenderer()
     renderer.SetBackground(0, 0, 0)
@@ -354,10 +364,7 @@ def scene_picture(scene: OpenedScene, width: int, height: int) -> np.ndarray:
             for point in turned:
                 moved.InsertNextPoint(point)
             data.SetPoints(moved)
-        shown = [data]
-        if data.GetNumberOfLines():
-            shown.append(_thick_lines(data))
-        for part in shown:
+        for part in _with_solid_lines(data):
             mapper = vtk.vtkPolyDataMapper()
             mapper.SetInputData(part)
             mapper.SetScalarModeToUsePointFieldData()
