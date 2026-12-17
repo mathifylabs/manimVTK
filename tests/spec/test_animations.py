@@ -30,7 +30,7 @@ from manimvtk import (
 )
 
 from . import oracles
-from .pictures import ANIMATIONS, FRAME_RATE, HEIGHT, WIDTH
+from .pictures import ANIMATIONS, FRAME_RATE, HEIGHT, WIDTH, compare
 
 
 def times_of(count):
@@ -136,7 +136,7 @@ def check_against_video(export_animation, name):
         if (filmed.max(axis=2) > 40).sum() < 50:
             assert (shown.max(axis=2) > 40).sum() < 100, f"frame {index}"
             continue
-        pictures.compare(filmed, shown, f"{name} frame {index}", 0.93, 14)
+        compare(filmed, shown, f"{name} frame {index}", 0.93, 14)
 
 
 @pytest.mark.promise("ANIM-3")
