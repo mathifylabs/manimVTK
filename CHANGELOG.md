@@ -2,8 +2,13 @@
 
 ## Unreleased
 
+### Added
+
+- Every export comes with `<Scene>_viewer.html`, a web page that shows the scene and plays animations in the browser. It opens by double-click and needs no internet. `--vtk-viewer` chooses between `embedded` (default), `linked` and `none`.
+
 ### Removed
 
+- `VTKExporter.export_to_vtkjs`. It wrote a file that no viewer could read. The web page replaces it.
 - The package no longer installs a `manim` command, which could replace the one of the original Manim. Use `manimvtk`. If you had both packages in one environment, reinstall the original one to get its command back: `pip install --force-reinstall --no-deps manim`.
 
 ## 0.20.0

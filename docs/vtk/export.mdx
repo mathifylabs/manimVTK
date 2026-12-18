@@ -40,7 +40,7 @@ manimvtk -pqh scene.py MyScene --vtk-time-series
 - `.pvd` - ParaView Data collection file, with every frame of the video
 - `animation.json` - The camera and the objects of every frame
 - `MyScene_frames/` - The objects, each stored once for as long as it does not change
-- `viewer.html` - Basic HTML viewer template
+- `MyScene_viewer.html` - Web page that plays the animation
 
 <Card
   title="Time Series Guide"
@@ -49,6 +49,22 @@ manimvtk -pqh scene.py MyScene --vtk-time-series
 >
   Detailed guide on time series export
 </Card>
+
+## Web page
+
+Every export comes with `<Scene>_viewer.html`. It shows the scene from Manim's camera, with pinned titles in place and labels facing the viewer. You can turn and zoom the scene, and play, pause and scrub animations. Playing always follows the camera of the animation. **Reset view** brings its view back after you have turned the scene.
+
+| Option | Result |
+|--------|--------|
+| `--vtk-viewer embedded` | The scene is packed into the page, which then works on its own: open it by double-click, send it by email or put it on any website. This is the default. |
+| `--vtk-viewer linked` | The page reads `scene.json` or `animation.json` and the files next to it. It is smaller and suits long animations, but browsers other than Firefox only allow that on a web server. |
+| `--vtk-viewer none` | No page. |
+
+The page needs no internet. It works in Chrome, Edge, Firefox and Safari, also on phones. If it cannot show a scene, it says why.
+
+It shows the colors of the scene without lighting, so 3D surfaces look flatter than in Manim's video.
+
+To show exports on your own site, see `viewer/src/viewer.js` in the repository. It reads `scene.json` and `animation.json`, and has no page of its own.
 
 ## Outlines
 
