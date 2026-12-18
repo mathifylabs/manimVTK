@@ -122,6 +122,7 @@ _APPEARANCE = (
     "background_stroke_rgbas",
     "background_stroke_width",
     "sheen_direction",
+    "shade_in_3d",
 )
 
 
@@ -154,11 +155,15 @@ def describe_view(camera: Any = None) -> dict[str, Any]:
             "parallelScale": height / 2,
             "windowCenter": [0.0, 0.0],
         }
+    light = None
+    if isinstance(camera, ThreeDCamera) and camera.should_apply_shading:
+        light = {"position": _numbers(camera.light_source.points[0])}
     return {
         "background": _numbers(background.to_rgb()),
         "frame": [width, height],
         "camera": state,
         "screen": {"center": _numbers(center[:2])},
+        "light": light,
     }
 
 

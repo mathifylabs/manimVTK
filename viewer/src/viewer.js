@@ -14,6 +14,8 @@ import Renderer from '@kitware/vtk.js/Rendering/Core/Renderer';
 import Mapper from '@kitware/vtk.js/Rendering/Core/Mapper';
 import Actor from '@kitware/vtk.js/Rendering/Core/Actor';
 import XMLPolyDataReader from '@kitware/vtk.js/IO/XML/XMLPolyDataReader';
+import PolyData from '@kitware/vtk.js/Common/DataModel/PolyData';
+import DataArray from '@kitware/vtk.js/Common/Core/DataArray';
 
 const SUPPORTED_VERSION = 1;
 
@@ -55,6 +57,43 @@ function cross(a, b) {
 function unit(v) {
   const length = Math.hypot(...v);
   return v.map((x) => x / length);
+}
+
+/**
+ * Manim's shading: a point gets lighter the more its surface faces the light, and darker
+ * the more it faces away. It does not depend on where the camera is.
+ *
+ * Returns a copy of the object with shaded colors, or the object itself if none of its
+ * points are shaded.
+ */
+function shade(polydata, light) {
+  const pointData = polydata.getPointData();
+  const normals = pointData.getArrayByName('Normals');
+  const colors = pointData.getArrayByName('Colors');
+  if (!normals || !colors) return polydata;
+  const n = normals.getData();
+  const c = colors.getData();
+  const p = polydata.getPoints().getData();
+  const shaded = new Uint8Array(c);
+  let changed = false;
+  for (let i = 0; i < n.length / 3; i += 1) {
+    const [nx, ny, nz] = [n[3 * i], n[3 * i + 1], n[3 * i + 2]];
+    if (nx === 0 && ny === 0 && nz === 0) continue; // Not a shaded surface.
+    const toLight = unit([0, 1, 2].map((k) => light[k] - p[3 * i + k]));
+    const facing = nx * toLight[0] + ny * toLight[1] + nz * toLight[2];
+    const amount = 0.5 * facing ** 3 * (facing < 0 ? 0.5 : 1);
+    for (let k = 0; k < 3; k += 1) {
+      const value = c[4 * i + k] + 255 * amount;
+      shaded[4 * i + k] = Math.round(Math.min(Math.max(value, 0), 255));
+    }
+    changed = true;
+  }
+  if (!changed) return polydata;
+  const copy = PolyData.newInstance();
+  copy.shallowCopy(polydata);
+  const array = DataArray.newInstance({ name: 'Colors', values: shaded, numberOfComponents: 4 });
+  copy.getPointData().setScalars(array);
+  return copy;
 }
 
 export async function open(container, { data, load }) {
@@ -159,15 +198,17 @@ export async function open(container, { data, load }) {
   // Actors are made once and then only shown or hidden. Making them again for every
   // frame is far too slow to play an animation.
   const actors = new Map();
-  function actorFor(item, copy) {
-    const key = `${item.space === 'screen'}|${copy}|${item.file}`;
+  function actorFor(item, copy, light) {
+    const lit = light ? light.position.join(',') : '';
+    const key = `${item.space === 'screen'}|${copy}|${lit}|${item.file}`;
     if (!actors.has(key)) {
       const mapper = Mapper.newInstance();
-      mapper.setInputData(loaded.get(item.file));
+      const polydata = loaded.get(item.file);
+      mapper.setInputData(light ? shade(polydata, light.position) : polydata);
       mapper.setResolveCoincidentTopologyToPolygonOffset();
       const actor = Actor.newInstance();
       actor.setMapper(mapper);
-      // The colors in the file are final: Manim's video has no lights either.
+      // Shading is already in the colors, by Manim's rule. vtk.js adds none of its own.
       actor.getProperty().setLighting(false);
       (item.space === 'screen' ? screen : world).addActor(actor);
       actors.set(key, actor);
@@ -186,7 +227,7 @@ export async function open(container, { data, load }) {
       // The same file can be in a frame more than once.
       const copy = copies.get(item.file) || 0;
       copies.set(item.file, copy + 1);
-      const actor = actorFor(item, copy);
+      const actor = actorFor(item, copy, state.light);
       actor.setVisibility(true);
       // Manim draws later objects over earlier ones. Without this, flat shapes in the
       // same plane would flicker.
@@ -235,6 +276,14 @@ export async function open(container, { data, load }) {
     showFrame(index) {
       const last = animation.frames.length - 1;
       showFrame(Math.min(Math.max(Math.round(index), 0), last));
+    },
+    /** Look from another camera, given as in scene.json. The view is then not followed. */
+    setCamera(description) {
+      follow(false);
+      applyCamera({ camera: description });
+      faceLabels();
+      world.resetCameraClippingRange();
+      renderWindow.render();
     },
     /** Go back to the camera of the animation. */
     resetView() {

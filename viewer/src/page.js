@@ -173,6 +173,7 @@ async function start() {
     pause: () => setPlaying(false),
     isPlaying: () => playing,
     resetView: viewer.resetView,
+    setCamera: viewer.setCamera,
     isFollowingCamera: viewer.isFollowingCamera,
   };
 }
