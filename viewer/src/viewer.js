@@ -113,6 +113,13 @@ export async function open(container, { data, load }) {
   let shown = -1;
   let labels = [];
   let following = true;
+  let onFollowing = () => {};
+  function follow(on) {
+    if (following !== on) {
+      following = on;
+      onFollowing(on);
+    }
+  }
 
   function applyCamera(view) {
     const k = view.camera;
@@ -149,28 +156,49 @@ export async function open(container, { data, load }) {
     }
   }
 
-  function showFrame(index) {
-    const state = animation.states[animation.frames[index].state];
-    shown = index;
-    world.removeAllViewProps();
-    screen.removeAllViewProps();
-    world.setBackground(state.background);
-    labels = [];
-    state.objects.forEach((item, order) => {
+  // Actors are made once and then only shown or hidden. Making them again for every
+  // frame is far too slow to play an animation.
+  const actors = new Map();
+  function actorFor(item, copy) {
+    const key = `${item.space === 'screen'}|${copy}|${item.file}`;
+    if (!actors.has(key)) {
       const mapper = Mapper.newInstance();
       mapper.setInputData(loaded.get(item.file));
-      // Manim draws later objects over earlier ones. Without this, flat shapes in the
-      // same plane would flicker.
       mapper.setResolveCoincidentTopologyToPolygonOffset();
-      mapper.setRelativeCoincidentTopologyPolygonOffsetParameters(0, -4 * order);
-      mapper.setRelativeCoincidentTopologyLineOffsetParameters(0, -4 * order - 2);
-      mapper.setRelativeCoincidentTopologyPointOffsetParameters(0, -4 * order - 2);
       const actor = Actor.newInstance();
       actor.setMapper(mapper);
       // The colors in the file are final: Manim's video has no lights either.
       actor.getProperty().setLighting(false);
       (item.space === 'screen' ? screen : world).addActor(actor);
-      if (item.space === 'billboard') labels.push([actor, item.center]);
+      actors.set(key, actor);
+    }
+    return actors.get(key);
+  }
+
+  function showFrame(index) {
+    const state = animation.states[animation.frames[index].state];
+    shown = index;
+    world.setBackground(state.background);
+    for (const actor of actors.values()) actor.setVisibility(false);
+    labels = [];
+    const copies = new Map();
+    state.objects.forEach((item, order) => {
+      // The same file can be in a frame more than once.
+      const copy = copies.get(item.file) || 0;
+      copies.set(item.file, copy + 1);
+      const actor = actorFor(item, copy);
+      actor.setVisibility(true);
+      // Manim draws later objects over earlier ones. Without this, flat shapes in the
+      // same plane would flicker.
+      const mapper = actor.getMapper();
+      mapper.setRelativeCoincidentTopologyPolygonOffsetParameters(0, -4 * order);
+      mapper.setRelativeCoincidentTopologyLineOffsetParameters(0, -4 * order - 2);
+      mapper.setRelativeCoincidentTopologyPointOffsetParameters(0, -4 * order - 2);
+      if (item.space === 'billboard') {
+        labels.push([actor, item.center]);
+      } else {
+        actor.setUserMatrix([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+      }
     });
     if (following) applyCamera(state);
     const flat = screen.getActiveCamera();
@@ -189,17 +217,11 @@ export async function open(container, { data, load }) {
   camera.onModified(() => {
     faceLabels();
   });
-  // Once someone turns the scene, their view wins over the camera of the animation.
-  const interactor = renderWindow.getInteractor();
-  interactor.onStartAnimation(() => {
-    following = false;
-  });
-  interactor.onStartMouseWheel(() => {
-    following = false;
-  });
-  interactor.onStartPinch(() => {
-    following = false;
-  });
+  // Once someone turns or zooms the scene, their view wins over the camera of the
+  // animation, whether they use a mouse, a pen or their fingers.
+  const takeOver = () => follow(false);
+  container.addEventListener('pointerdown', takeOver, { capture: true });
+  container.addEventListener('wheel', takeOver, { capture: true, passive: true });
 
   window3d.resize();
   showFrame(0);
@@ -216,10 +238,14 @@ export async function open(container, { data, load }) {
     },
     /** Go back to the camera of the animation. */
     resetView() {
-      following = true;
+      follow(true);
       showFrame(shown);
     },
     isFollowingCamera: () => following,
+    /** Call a function whenever the view changes hands: true if the animation has it. */
+    onFollowingCamera(callback) {
+      onFollowing = callback;
+    },
     resize() {
       window3d.resize();
       renderWindow.render();

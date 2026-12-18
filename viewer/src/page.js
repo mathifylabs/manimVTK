@@ -112,6 +112,9 @@ async function start() {
     play.textContent = on ? 'Pause' : 'Play';
     play.setAttribute('aria-pressed', String(on));
     if (on) {
+      // Playing means watching the animation as it was made, camera included. Whoever
+      // turns the scene while it plays takes over again.
+      viewer.resetView();
       if (viewer.frame() >= last) show(0);
       startedAt = performance.now();
       startedFrom = viewer.frame();
@@ -141,8 +144,14 @@ async function start() {
       show(Number(slider.value));
     });
   }
-  $('reset').addEventListener('click', () => viewer.resetView());
-  $('reset').hidden = false;
+  // The button is only there while the view is not the one of the animation. During an
+  // animation it says so, because the picture may otherwise seem to stand still.
+  const reset = $('reset');
+  reset.textContent = viewer.frameCount > 1 ? 'Follow animation camera' : 'Reset view';
+  reset.addEventListener('click', () => viewer.resetView());
+  viewer.onFollowingCamera((following) => {
+    reset.hidden = following;
+  });
   window.addEventListener('resize', fit);
 
   $('loading').hidden = true;
@@ -159,6 +168,7 @@ async function start() {
       setPlaying(false);
       show(index);
     },
+    duration: viewer.duration,
     play: () => setPlaying(true),
     pause: () => setPlaying(false),
     isPlaying: () => playing,

@@ -12,7 +12,9 @@
     overflow: hidden; }
   #stage { position: relative; max-width: 100vw; }
   #view { position: absolute; inset: 0; touch-action: none; }
-  #reset { position: absolute; right: 0.5rem; top: 0.5rem; }
+  #reset { position: absolute; right: 0.5rem; top: 0.5rem; background: #58c4dd;
+    color: #000; border-color: #58c4dd; font-weight: 600; }
+  #reset:hover { background: #7fd3e6; }
   #controls { box-sizing: border-box; width: 100%; max-width: 60rem; display: flex;
     align-items: center; gap: 0.75rem; padding: 0.5rem 0.75rem; }
   #slider { flex: 1; min-width: 0; height: 2.75rem; accent-color: #58c4dd; }

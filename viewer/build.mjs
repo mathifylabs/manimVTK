@@ -3,6 +3,7 @@
 // The result is committed, so that installing ManimVTK needs no Node.js.
 
 import { build } from 'esbuild';
+import { createHash } from 'node:crypto';
 import { copyFileSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,6 +23,13 @@ const result = await build({
   outfile: join(target, 'page.min.js'),
 });
 copyFileSync(join(here, 'src', 'page.html'), join(target, 'page.html'));
+
+// What this build was made from. A test compares it with the source.
+const digest = createHash('sha256');
+for (const file of ['src/page.html', 'src/page.js', 'src/viewer.js', 'package-lock.json']) {
+  digest.update(readFileSync(join(here, file), 'utf8').replace(/\r\n/g, '\n'));
+}
+writeFileSync(join(target, 'SOURCE_HASH'), digest.digest('hex') + '\n');
 
 // The licenses of everything that ended up in the bundle have to travel with it.
 const packages = new Set();
