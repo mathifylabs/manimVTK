@@ -99,7 +99,12 @@ known_broken = []
 [VIEW-1]
 title = "Opens from the right angle"
 promise = "An export says from which angle, position and zoom the scene was last seen, in scene.json."
-known_broken = []
+known_broken = [
+    "test_opens_like_the_last_frame[cairo-RolledView]",
+    "test_opens_like_the_last_frame[cairo-TiltedTorus]",
+    "test_opens_like_the_last_frame[vtk-RolledView]",
+    "test_opens_like_the_last_frame[vtk-TiltedTorus]",
+]
 
 [VIEW-2]
 title = "Pinned titles"
@@ -159,7 +164,14 @@ known_broken = []
 [VIEWER-2]
 title = "Opens like the last frame"
 promise = "The page opens looking like the last frame of the video: angle, background, pinned titles and labels."
-known_broken = []
+known_broken = [
+    "test_opens_like_the_last_frame[RolledView-chromium]",
+    "test_opens_like_the_last_frame[RolledView-firefox]",
+    "test_opens_like_the_last_frame[RolledView-webkit]",
+    "test_opens_like_the_last_frame[TiltedTorus-chromium]",
+    "test_opens_like_the_last_frame[TiltedTorus-firefox]",
+    "test_opens_like_the_last_frame[TiltedTorus-webkit]",
+]
 
 [VIEWER-3]
 title = "Turn, move and zoom"
@@ -185,6 +197,74 @@ known_broken = []
 title = "Promises only what works"
 promise = "The README and the docs describe only what exists, and the page in the package is built from its current source."
 known_broken = []
+
+[SHADE-1]
+title = "Knows how surfaces face"
+promise = "An export says which way every 3D surface faces at every point, also after moving, turning and stretching."
+known_broken = [
+    "test_a_ball_faces_outward_however_it_is_moved",
+    "test_a_wavy_sheet_faces_the_way_its_formula_says",
+]
+
+[SHADE-2]
+title = "Knows the light"
+promise = "An export says where the light of the scene is, or that the scene has no shading."
+known_broken = [
+    "test_every_frame_of_an_animation_knows_the_light",
+    "test_scenes_without_shading_say_so[Flat]",
+    "test_scenes_without_shading_say_so[Unshaded]",
+    "test_the_light_is_exported",
+]
+
+[SHADE-3]
+title = "Shaded like the video"
+promise = "The web page shows 3D objects with the light and shadow of Manim's video, but smoothly."
+known_broken = [
+    "test_exported_shading_matches_the_video[Ball]",
+    "test_exported_shading_matches_the_video[Box]",
+    "test_exported_shading_matches_the_video[Ring]",
+    "test_page_is_shaded_like_the_video[Ball-chromium]",
+    "test_page_is_shaded_like_the_video[Ball-firefox]",
+    "test_page_is_shaded_like_the_video[Ball-webkit]",
+    "test_page_is_shaded_like_the_video[Box-chromium]",
+    "test_page_is_shaded_like_the_video[Box-firefox]",
+    "test_page_is_shaded_like_the_video[Box-webkit]",
+    "test_page_is_shaded_like_the_video[Ring-chromium]",
+    "test_page_is_shaded_like_the_video[Ring-firefox]",
+    "test_page_is_shaded_like_the_video[Ring-webkit]",
+]
+
+[SHADE-4]
+title = "The light stays in the scene"
+promise = "Shading stays right when the scene is turned."
+known_broken = [
+    "test_shading_stays_right_when_the_scene_is_turned[view0-Ball]",
+    "test_shading_stays_right_when_the_scene_is_turned[view0-Box]",
+    "test_shading_stays_right_when_the_scene_is_turned[view0-Ring]",
+    "test_shading_stays_right_when_the_scene_is_turned[view1-Ball]",
+    "test_shading_stays_right_when_the_scene_is_turned[view1-Box]",
+    "test_shading_stays_right_when_the_scene_is_turned[view1-Ring]",
+]
+
+[SHADE-5]
+title = "Only 3D objects are shaded"
+promise = "Text, flat shapes and pinned titles keep their plain colours."
+known_broken = [
+    "test_flat_shapes_have_no_direction[filled square]",
+    "test_flat_shapes_have_no_direction[outline]",
+    "test_flat_shapes_have_no_direction[text]",
+    "test_flat_things_are_not_shaded",
+]
+
+[SHADE-6]
+title = "Smooth curves, sharp edges"
+promise = "Curved surfaces are shaded smoothly, and real edges, as on a cube, stay sharp."
+known_broken = [
+    "test_a_cube_keeps_its_edges",
+    "test_a_cylinder_keeps_its_rim",
+    "test_curved_surfaces_have_no_seams[sphere]",
+    "test_curved_surfaces_have_no_seams[torus]",
+]
 
 # Corruptions that the checks must notice. This list may only get longer.
 [sabotage]

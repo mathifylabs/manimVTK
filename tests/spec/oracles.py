@@ -17,7 +17,7 @@ import av
 import numpy as np
 import vtk
 from scipy.spatial import cKDTree
-from vtk.util.numpy_support import vtk_to_numpy
+from vtk.util.numpy_support import numpy_to_vtk, vtk_to_numpy
 
 
 @dataclass
@@ -331,6 +331,28 @@ def _facing(points, center, camera, height):
     return center + scale * (points - center) @ axes
 
 
+def shaded(data, light):
+    """Apply Manim's shading to a file: lighter towards the light, darker away from it."""
+    facing = data.GetPointData().GetArray("Normals")
+    if light is None or facing is None:
+        return data
+    normals = vtk_to_numpy(facing).astype(float)
+    points = vtk_to_numpy(data.GetPoints().GetData()).astype(float)
+    colors = vtk_to_numpy(data.GetPointData().GetArray("Colors")).astype(float)
+    to_light = np.asarray(light["position"]) - points
+    to_light /= np.linalg.norm(to_light, axis=1)[:, None]
+    towards = (normals * to_light).sum(axis=1)
+    amount = 0.5 * towards**3 * np.where(towards < 0, 0.5, 1)
+    amount[np.linalg.norm(normals, axis=1) == 0] = 0
+    colors[:, :3] = np.clip(colors[:, :3] + 255 * amount[:, None], 0, 255)
+    result = vtk.vtkPolyData()
+    result.ShallowCopy(data)
+    array = numpy_to_vtk(np.rint(colors).astype(np.uint8), deep=True)
+    array.SetName("Colors")
+    result.GetPointData().AddArray(array)
+    return result
+
+
 def scene_picture(scene: OpenedScene, width: int, height: int) -> np.ndarray:
     """Open an exported scene in a small viewer. Returns RGB pixels.
 
@@ -356,6 +378,8 @@ def scene_picture(scene: OpenedScene, width: int, height: int) -> np.ndarray:
 
     for file in scene.files:
         data = read_polydata(scene.folder / file)
+        if scene.view is not None:
+            data = shaded(data, scene.view.get("light"))
         if scene.view is not None:
             assert file in roles, f"{file} is in the entry file, but not in the view"
         role = roles.get(file, {"space": "world"})

@@ -218,9 +218,8 @@ def animate_like_a_user(
 
 
 def last_frame(scene) -> np.ndarray:
-    """The last frame of a rendered scene, as Manim draws it, without shading."""
+    """The last frame of a rendered scene, as Manim draws it."""
     camera = scene.renderer.camera
-    camera.should_apply_shading = False
     size = {"pixel_width": WIDTH, "pixel_height": HEIGHT}
     with tempconfig(size):
         camera.reset()

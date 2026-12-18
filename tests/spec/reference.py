@@ -33,19 +33,29 @@ class Sheet:
         self.colors.SetName("Colors")
         self.widths = vtk.vtkFloatArray()
         self.widths.SetName("LineWidth")
+        self.normals = vtk.vtkFloatArray()
+        self.normals.SetNumberOfComponents(3)
+        self.normals.SetName("Normals")
 
-    def _add(self, cells, corners, colors, width=0.0):
+    def _add(self, cells, corners, colors, width=0.0, normals=None):
         first = self.points.GetNumberOfPoints()
-        for corner, color in zip(corners, colors):
+        for i, (corner, color) in enumerate(zip(corners, colors)):
             self.points.InsertNextPoint(*map(float, corner))
             self.colors.InsertNextTuple4(*(round(255 * float(c)) for c in color))
             self.widths.InsertNextValue(width)
+            facing = (0, 0, 0) if normals is None else normals[i]
+            self.normals.InsertNextTuple3(*map(float, facing))
         cells.InsertNextCell(len(corners), range(first, first + len(corners)))
 
-    def face(self, corners, colors):
+    def face(self, corners, colors, normals=None):
         for i in range(1, len(corners) - 1):
             pick = [0, i, i + 1]
-            self._add(self.faces, [corners[k] for k in pick], [colors[k] for k in pick])
+            self._add(
+                self.faces,
+                [corners[k] for k in pick],
+                [colors[k] for k in pick],
+                normals=None if normals is None else [normals[k] for k in pick],
+            )
 
     def line(self, points, colors, width):
         self._add(self.lines, points, colors, width)
@@ -58,21 +68,46 @@ class Sheet:
         result.SetVerts(self.dots)
         result.GetPointData().SetScalars(self.colors)
         result.GetPointData().AddArray(self.widths)
+        result.GetPointData().AddArray(self.normals)
         return result
 
 
+def turning(corners):
+    """The direction around which a loop of corners turns, by Newell's method."""
+    corners = np.asarray(corners, dtype=float)
+    return np.cross(corners, np.roll(corners, -1, axis=0)).sum(axis=0)
+
+
 def add_surface(sheet, surface):
-    for face in surface.get_family():
-        if len(face.points) < 4:
-            continue
+    faces = [face for face in surface.get_family() if len(face.points) >= 4]
+    # A patch faces the way its diagonals span. Where patches meet, the grid faces the
+    # way of their sum.
+    meeting = {}
+    for face in faces:
+        if hasattr(face, "u_index") and face.shade_in_3d:
+            a, b, c, d = face.points[::4]
+            for corner in (a, b, c, d):
+                key = tuple(np.round(corner, 5) + 0.0)
+                meeting[key] = meeting.get(key, 0) + np.cross(c - a, d - b)
+    for face in faces:
+        normals = None
         if hasattr(face, "u_index"):
             corners = face.points[::4]  # Four sides; each starts at a corner.
+            if face.shade_in_3d:
+                normals = []
+                for corner in corners:
+                    total = meeting[tuple(np.round(corner, 5) + 0.0)]
+                    size = np.linalg.norm(total)
+                    normals.append(total / size if size > 1e-12 else total)
         else:  # An end cap is a circle.
             corners = [
                 face.point_from_proportion(t) for t in np.linspace(0, 1, 80)[:-1]
             ]
+            if face.shade_in_3d:
+                around = turning(corners)
+                normals = [around / np.linalg.norm(around)] * len(corners)
         color = [*face.get_fill_color().to_rgb(), face.get_fill_opacity()]
-        sheet.face(corners, [color] * len(corners))
+        sheet.face(corners, [color] * len(corners), normals)
 
 
 def trace(subpath):
@@ -112,6 +147,10 @@ def add_fill(sheet, mobject):
     """Cut the shape into slabs across the gradient and fill what has winding."""
     paint, position, stops = painter(mobject, mobject.get_fill_rgbas())
     loops = [trace(path) for path in mobject.get_subpaths()]
+    normals = None
+    if mobject.shade_in_3d:
+        around = turning(mobject.get_subpaths()[0][::4])
+        normals = [around / np.linalg.norm(around)] * 4
     everything = np.concatenate(loops)
     middle = everything.mean(axis=0)
     _, _, axes = np.linalg.svd(everything - middle, full_matrices=False)
@@ -165,7 +204,7 @@ def add_fill(sheet, mobject):
                         (left, top),
                     )
                 ]
-                sheet.face(corners, paint(corners))
+                sheet.face(corners, paint(corners), normals)
 
 
 def add_outline(sheet, mobject, background):
@@ -233,6 +272,10 @@ def reference_polydata(mobject):
     return sheet.polydata()
 
 
+# What export_scene uses to convert objects. The checks replace it to corrupt exports.
+convert = reference_polydata
+
+
 def view_of(camera):
     """The camera, from its angles instead of its rotation matrix."""
     height = camera.frame_height
@@ -294,7 +337,7 @@ def export_scene(scene, folder):
                 alone.submobjects = []
                 pieces.append((alone, member))
         for piece, member in pieces:
-            data = reference_polydata(piece)
+            data = convert(piece)
             if not data.GetNumberOfCells():
                 continue
             file = f"parts/{len(blocks)}.vtp"
@@ -320,7 +363,11 @@ def export_scene(scene, folder):
         f"<vtkMultiBlockDataSet>{listed}</vtkMultiBlockDataSet></VTKFile>"
     )
     center = camera.frame_center
+    light = None
+    if getattr(camera, "should_apply_shading", False) and hasattr(camera, "get_phi"):
+        light = {"position": [*map(float, camera.light_source.get_center())]}
     view = {
+        "light": light,
         "version": 1,
         "background": [*map(float, ManimColor(camera.background_color).to_rgb())],
         "frame": [camera.frame_width, camera.frame_height],
