@@ -1911,7 +1911,7 @@ wheels = [
 
 [[package]]
 name = "manimvtk"
-version = "0.20.0"
+version = "0.21.0"
 source = { editable = "." }
 dependencies = [
     { name = "audioop-lts", marker = "python_full_version >= '3.13'" },
