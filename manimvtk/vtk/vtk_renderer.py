@@ -48,8 +48,7 @@ def _get_vtk():
         return vtk
     except ImportError as e:
         raise ImportError(
-            "VTK is required for the VTK renderer. "
-            "Install it with: pip install vtk"
+            "VTK is required for the VTK renderer. Install it with: pip install vtk"
         ) from e
 
 
@@ -256,7 +255,9 @@ class VTKRenderer:
 
         # Initialize exporter if needed
         if self.vtk_export or self.vtk_time_series:
-            vtk_dir = Path(config.get_dir("media_dir")) / "vtk" / scene.__class__.__name__
+            vtk_dir = (
+                Path(config.get_dir("media_dir")) / "vtk" / scene.__class__.__name__
+            )
             self._exporter = VTKExporter(vtk_dir, scene.__class__.__name__)
             logger.info(f"VTK export enabled. Output directory: {vtk_dir}")
             if self.vtk_time_series:
@@ -331,7 +332,6 @@ class VTKRenderer:
         self.update_frame(scene, moving_mobjects)
         frame = self.get_frame()
         self.add_frame(frame)
-
 
     def update_frame(
         self,
@@ -436,7 +436,11 @@ class VTKRenderer:
 
             # Get opacity
             try:
-                opacity = mobj.get_fill_opacity() if hasattr(mobj, "get_fill_opacity") else 1.0
+                opacity = (
+                    mobj.get_fill_opacity()
+                    if hasattr(mobj, "get_fill_opacity")
+                    else 1.0
+                )
                 prop.SetOpacity(opacity)
             except Exception:
                 prop.SetOpacity(1.0)
@@ -595,7 +599,9 @@ class VTKRenderer:
         # have been created even though the export flags are set. Recreate it here
         # so we still persist geometry instead of silently leaving empty folders.
         if (self.vtk_export or self.vtk_time_series) and self._exporter is None:
-            vtk_dir = Path(config.get_dir("media_dir")) / "vtk" / scene.__class__.__name__
+            vtk_dir = (
+                Path(config.get_dir("media_dir")) / "vtk" / scene.__class__.__name__
+            )
             self._exporter = VTKExporter(vtk_dir, scene.__class__.__name__)
             logger.info(f"VTK export enabled (fallback). Output directory: {vtk_dir}")
 
@@ -609,9 +615,9 @@ class VTKRenderer:
             pvd_path = self._exporter.finish_recording(scene)
             logger.info(f"VTK time series export: {pvd_path}")
 
-            # Also generate HTML viewer
-            html_path = self._exporter.generate_html_viewer()
-            logger.info(f"VTK HTML viewer: {html_path}")
+        exported = self.vtk_export or self.vtk_time_series
+        if exported and self._exporter is not None and config.vtk_viewer != "none":
+            logger.info(f"VTK web viewer: {self._exporter.generate_html_viewer()}")
 
         # Handle movie file
         if self.num_plays:
@@ -644,7 +650,9 @@ class VTKRenderer:
             Path to the exported file.
         """
         if self._exporter is None:
-            vtk_dir = Path(config.get_dir("media_dir")) / "vtk" / scene.__class__.__name__
+            vtk_dir = (
+                Path(config.get_dir("media_dir")) / "vtk" / scene.__class__.__name__
+            )
             self._exporter = VTKExporter(vtk_dir, scene.__class__.__name__)
 
         return self._exporter.export_scene_static(

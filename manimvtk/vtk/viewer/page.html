@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en"__SOURCE__>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__</title>
+<style>
+  :root { color-scheme: dark; }
+  html, body { margin: 0; height: 100%; background: #111; color: #eee;
+    font: 16px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  body { display: flex; flex-direction: column; align-items: center; justify-content: center;
+    overflow: hidden; }
+  #stage { position: relative; max-width: 100vw; }
+  #view { position: absolute; inset: 0; touch-action: none; }
+  #reset { position: absolute; right: 0.5rem; top: 0.5rem; }
+  #controls { box-sizing: border-box; width: 100%; max-width: 60rem; display: flex;
+    align-items: center; gap: 0.75rem; padding: 0.5rem 0.75rem; }
+  #slider { flex: 1; min-width: 0; height: 2.75rem; accent-color: #58c4dd; }
+  #time { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  button { font: inherit; color: inherit; background: #2a2a2a; border: 1px solid #666;
+    border-radius: 0.4rem; min-width: 2.75rem; min-height: 2.75rem; padding: 0 0.9rem;
+    cursor: pointer; }
+  button:hover { background: #3a3a3a; }
+  button:focus-visible, #slider:focus-visible { outline: 3px solid #58c4dd; outline-offset: 2px; }
+  #loading, #message { padding: 2rem; max-width: 40rem; }
+  #message h1 { font-size: 1.25rem; margin: 0 0 0.5rem; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<p id="loading" role="status">Loading the scene…</p>
+<div id="message" role="alert" hidden>
+  <h1>This scene cannot be shown</h1>
+  <p id="message-text"></p>
+</div>
+<div id="stage">
+  <div id="view" role="img" aria-label="__TITLE__. Drag to turn, scroll or pinch to zoom."></div>
+  <button id="reset" type="button" hidden>Reset view</button>
+</div>
+<div id="controls" hidden>
+  <button id="play" type="button" aria-pressed="false">Play</button>
+  <input id="slider" type="range" min="0" max="0" step="1" value="0" aria-label="Position in the animation">
+  <span id="time" aria-hidden="true"></span>
+</div>
+<noscript><p>This page needs JavaScript to show the scene.</p></noscript>
+__DATA__
+<script>__SCRIPT__</script>
+</body>
+</html>

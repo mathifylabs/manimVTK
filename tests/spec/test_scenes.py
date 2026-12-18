@@ -173,7 +173,8 @@ def test_exporting_again_leaves_nothing_behind(export_scene, later):
     export_scene(scene_with(*shapes[:later]))
     scene = oracles.open_scene(entry)
     assert len(scene.files) == later
-    kept = {"my notes.txt", "my mesh.vtp", entry.name, "scene.json", *scene.files}
+    page = "Example_viewer.html"  # The web page that comes with every export.
+    kept = {"my notes.txt", "my mesh.vtp", entry.name, "scene.json", page, *scene.files}
     files = (path for path in entry.parent.rglob("*") if path.is_file())
     assert {path.relative_to(entry.parent).as_posix() for path in files} <= kept
     assert (entry.parent / "my mesh.vtp").read_text() == "keep"

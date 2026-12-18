@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 from manimvtk import Circle, Dot, Square
 from manimvtk.vtk import VTKExporter
 
@@ -219,62 +221,49 @@ class TestResetTimeSeries:
         assert exporter.frames == []
 
 
-class TestExportToVTKJS:
-    """Tests for vtk.js format export."""
-
-    def test_export_vtkjs_empty(self, tmp_path):
-        """Test exporting empty scene to vtkjs."""
-        exporter = VTKExporter(tmp_path, "TestScene")
-
-        filepath = exporter.export_to_vtkjs([])
-
-        assert filepath.exists()
-        assert filepath.suffix == ".vtkjs"
-
-    def test_export_vtkjs_with_mobjects(self, tmp_path):
-        """Test exporting mobjects to vtkjs."""
-        exporter = VTKExporter(tmp_path, "TestScene")
-        circle = Circle()
-
-        filepath = exporter.export_to_vtkjs([circle])
-
-        assert filepath.exists()
-
-        # Check JSON content
-        import json
-
-        content = json.loads(filepath.read_text())
-        assert content["type"] == "vtkjs_scene"
-        assert "objects" in content
-
-
 class TestGenerateHTMLViewer:
-    """Tests for HTML viewer generation."""
+    """Tests for the web page that shows an export."""
 
-    def test_generate_html_viewer(self, tmp_path):
-        """Test generating HTML viewer file."""
+    def test_page_contains_the_scene(self, tmp_path):
         exporter = VTKExporter(tmp_path, "TestScene")
+        exporter.export_scene_static([Circle()])
 
-        html_path = exporter.generate_html_viewer()
+        page = exporter.generate_html_viewer()
 
-        assert html_path.exists()
-        assert html_path.suffix == ".html"
+        assert page == tmp_path / "TestScene_viewer.html"
+        content = page.read_text()
+        assert content.startswith("<!DOCTYPE html>")
+        assert "<title>TestScene</title>" in content
+        assert 'id="manimvtk-data"' in content
+        assert "__" not in content.split("<script")[0], "a placeholder is left"
 
-        content = html_path.read_text()
-        assert "TestScene" in content
-        assert "<!DOCTYPE html>" in content
-
-    def test_html_viewer_with_vtkjs_path(self, tmp_path):
-        """Test generating HTML viewer with vtkjs path."""
+    def test_linked_page_names_its_file(self, tmp_path):
         exporter = VTKExporter(tmp_path, "TestScene")
-        vtkjs_path = tmp_path / "data.vtkjs"
-        vtkjs_path.touch()
+        exporter.export_frame([Circle()], time=0)
+        exporter.write_pvd()
 
-        html_path = exporter.generate_html_viewer(vtkjs_path=vtkjs_path)
+        content = exporter.generate_html_viewer(embed=False).read_text()
 
-        assert html_path.exists()
-        content = html_path.read_text()
-        assert "data.vtkjs" in content
+        assert 'data-source="animation.json"' in content
+        assert 'id="manimvtk-data"' not in content
+
+    def test_scene_cannot_break_out_of_the_page(self, tmp_path):
+        """Names end up inside the page, so they must not be read as HTML."""
+        from manimvtk.vtk.web_viewer import _json_inside_page, _script_inside_page
+
+        nasty = {"name": "</script><script>alert(1)</script><!--"}
+        packed = _json_inside_page(json.dumps(nasty))
+        assert "<" not in packed
+        assert json.loads(packed) == nasty
+        script = _script_inside_page("a</script>b </SCRIPT> <!-- /^\\s*</.test(x)")
+        assert "</script" not in script.lower()
+        assert "<!--" not in script
+        assert "/^\\s*</.test(x)" in script, "other code must stay as it is"
+
+        exporter = VTKExporter(tmp_path, 'A<b>&"')
+        exporter.export_scene_static([Circle()])
+        content = exporter.generate_html_viewer().read_text()
+        assert "<title>A&lt;b&gt;&amp;&quot;</title>" in content
 
 
 class TestVTKFileContent:

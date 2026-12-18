@@ -1,0 +1,16 @@
+{
+  "name": "manimvtk-viewer",
+  "private": true,
+  "description": "Source of the web viewer that ManimVTK writes next to its exports.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "@kitware/vtk.js": "38.2.20"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.10"
+  }
+}

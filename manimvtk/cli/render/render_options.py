@@ -228,6 +228,13 @@ render_options = option_group(
         help="Export VTK time series (.pvd) with every frame of the video. Works with the Cairo and VTK renderers.",
     ),
     option(
+        "--vtk-viewer",
+        "vtk_viewer",
+        type=Choice(["embedded", "linked", "none"], case_sensitive=False),
+        default=None,
+        help="Write a web page that shows the export: with the scene inside it (default), reading the files next to it, or not at all.",
+    ),
+    option(
         "--vtk-outlines",
         "vtk_outlines",
         type=Choice(["lines", "tubes"], case_sensitive=False),

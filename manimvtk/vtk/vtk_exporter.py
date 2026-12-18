@@ -25,6 +25,7 @@ from .scene_view import (
     split_by_role,
 )
 from .vtk_mobject_adapter import mobject_to_vtk_polydata
+from .web_viewer import write_viewer
 
 if TYPE_CHECKING:
     from manimvtk.mobject.mobject import Mobject
@@ -373,151 +374,23 @@ class VTKExporter:
         self._state_index: dict[str, int] = {}
         self._object_files: dict[bytes, str | None] = {}
 
-    def export_to_vtkjs(
-        self, mobjects: list[Mobject], filename: str | None = None
-    ) -> Path:
-        """Export scene to vtk.js format for web visualization.
+    def generate_html_viewer(self, embed: bool | None = None) -> Path:
+        """Write a web page that shows the export in a browser.
 
-        This creates a JSON-based format that can be loaded by vtk.js viewers.
+        It shows the animation if frames were exported, and otherwise the scene.
 
         Parameters
         ----------
-        mobjects : list[Mobject]
-            List of mobjects to export.
-        filename : str, optional
-            Output filename. If None, uses scene_name.
+        embed : bool, optional
+            Whether to pack the scene into the page, so that it works on its own. If
+            None, uses ``config.vtk_viewer``.
 
         Returns
         -------
         Path
-            Path to the exported .vtkjs file.
-
-        Note
-        ----
-        This feature requires additional setup for full web compatibility.
-        Consider using PyVista's export_vtkjs() for production use.
+            Path to ``<scene_name>_viewer.html``.
         """
-        # Ensure VTK is available (for dependency checking)
-        _get_vtk()
-
-        if filename is None:
-            filename = f"{self.scene_name}.vtkjs"
-
-        if not filename.endswith(".vtkjs"):
-            filename = f"{filename}.vtkjs"
-
-        filepath = self.output_dir / filename
-
-        # For now, export as JSON-friendly format
-        # Full vtk.js export would require additional tooling
-        scene_data = {
-            "type": "vtkjs_scene",
-            "version": "1.0",
-            "scene_name": self.scene_name,
-            "objects": [],
-        }
-
-        for mobj in mobjects:
-            polydata = mobject_to_vtk_polydata(mobj)
-            obj_data = {
-                "name": mobj.__class__.__name__,
-                "num_points": polydata.GetNumberOfPoints(),
-                "num_cells": polydata.GetNumberOfCells(),
-            }
-
-            # Extract points
-            points = []
-            for i in range(polydata.GetNumberOfPoints()):
-                p = polydata.GetPoint(i)
-                points.extend([p[0], p[1], p[2]])
-            obj_data["points"] = points
-
-            scene_data["objects"].append(obj_data)
-
-        with open(filepath, "w") as f:
-            json.dump(scene_data, f)
-
-        return filepath
-
-    def generate_html_viewer(self, vtkjs_path: Path | None = None) -> Path:
-        """Generate an HTML file with an embedded vtk.js viewer.
-
-        Parameters
-        ----------
-        vtkjs_path : Path, optional
-            Path to the .vtkjs file. If None, generates a basic template.
-
-        Returns
-        -------
-        Path
-            Path to the generated HTML file.
-        """
-        html_path = self.output_dir / f"{self.scene_name}_viewer.html"
-
-        data_file = vtkjs_path.name if vtkjs_path else f"{self.scene_name}.vtkjs"
-
-        html_content = f"""<!DOCTYPE html>
-<html>
-<head>
-    <meta charset="utf-8">
-    <title>Manim-VTK Viewer: {self.scene_name}</title>
-    <style>
-        html, body {{
-            margin: 0;
-            padding: 0;
-            width: 100%;
-            height: 100%;
-            overflow: hidden;
-        }}
-        #renderWindow {{
-            width: 100%;
-            height: 100%;
-        }}
-        .info {{
-            position: absolute;
-            top: 10px;
-            left: 10px;
-            background: rgba(0,0,0,0.7);
-            color: white;
-            padding: 10px;
-            border-radius: 5px;
-            font-family: Arial, sans-serif;
-        }}
-    </style>
-</head>
-<body>
-    <div class="info">
-        <h3>Manim-VTK Scene: {self.scene_name}</h3>
-        <p>Use mouse to rotate, scroll to zoom</p>
-        <p>Data file: {data_file}</p>
-    </div>
-    <div id="renderWindow"></div>
-
-    <script type="text/javascript">
-        // vtk.js viewer code would go here
-        // For full implementation, include vtk.js library and loader code
-        console.log("Manim-VTK Viewer");
-        console.log("Load data from: {data_file}");
-
-        // Placeholder message
-        document.getElementById('renderWindow').innerHTML = `
-            <div style="display: flex; justify-content: center; align-items: center; height: 100%; flex-direction: column;">
-                <h2>Manim-VTK Scene: {self.scene_name}</h2>
-                <p>To view this scene interactively:</p>
-                <ol>
-                    <li>Open the .vtp files in ParaView</li>
-                    <li>Or use PyVista in Python</li>
-                    <li>Or integrate vtk.js for web viewing</li>
-                </ol>
-                <p>Data files are in the same directory as this HTML file.</p>
-            </div>
-        `;
-    </script>
-</body>
-</html>
-"""
-
-        with open(html_path, "w") as f:
-            f.write(html_content)
-
-        return html_path
+        if embed is None:
+            embed = config.vtk_viewer != "linked"
+        name = "animation.json" if self.frames else "scene.json"
+        return write_viewer(self.output_dir / name, self.scene_name, embed)
