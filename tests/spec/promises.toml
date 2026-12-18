@@ -151,17 +151,74 @@ title = "Complete after reuse, exact for parts"
 promise = "The export is complete when Manim reuses a cached video, and covers exactly the part that is rendered."
 known_broken = []
 
+[VIEWER-1]
+title = "Opens by double-click"
+promise = "The exported page shows the scene when it is opened as a file: no server, no internet, no setup."
+known_broken = []
+
+[VIEWER-2]
+title = "Opens like the last frame"
+promise = "The page opens looking like the last frame of the video: angle, background, pinned titles and labels."
+known_broken = []
+
+[VIEWER-3]
+title = "Turn, move and zoom"
+promise = "The scene can be turned and zoomed. Pinned titles stay in place, labels keep facing the viewer, and one button brings the original view back."
+known_broken = []
+
+[VIEWER-4]
+title = "Plays animations"
+promise = "Animations play, pause and scrub at the speed of the video, and each frame shows the right moment. Playing always follows the camera of the animation."
+known_broken = []
+
+[VIEWER-5]
+title = "Every browser, and phones"
+promise = "The page works in Chrome, Firefox and Safari, on a computer and on a phone."
+known_broken = []
+
+[VIEWER-6]
+title = "Says what is wrong"
+promise = "If a scene cannot be shown, the page says why. It never stays blank or loads forever."
+known_broken = []
+
+[VIEWER-7]
+title = "Promises only what works"
+promise = "The README and the docs describe only what exists, and the page in the package is built from its current source."
+known_broken = []
+
+[SHADE-1]
+title = "Knows how surfaces face"
+promise = "An export says which way every 3D surface faces at every point, also after moving, turning and stretching."
+known_broken = []
+
+[SHADE-2]
+title = "Knows the light"
+promise = "An export says where the light of the scene is, or that the scene has no shading."
+known_broken = []
+
+[SHADE-3]
+title = "Shaded like the video"
+promise = "The web page shows 3D objects with the light and shadow of Manim's video, but smoothly."
+known_broken = []
+
+[SHADE-4]
+title = "The light stays in the scene"
+promise = "Shading stays right when the scene is turned."
+known_broken = []
+
+[SHADE-5]
+title = "Only 3D objects are shaded"
+promise = "Text, flat shapes and pinned titles keep their plain colours."
+known_broken = []
+
+[SHADE-6]
+title = "Smooth curves, sharp edges"
+promise = "Curved surfaces are shaded smoothly, and real edges, as on a cube, stay sharp."
+known_broken = []
+
 # Corruptions that the checks must notice. This list may only get longer.
 [sabotage]
 must_catch = [
-    "all lines joined",
-    "outline thickness lost",
-    "no outlines",
-    "one line missing",
-    "one face missing",
-    "one face doubled",
-    "invisible",
-    "always solid",
     "all points at the origin",
     "everything ten times too big",
     "everything 2% too big",
@@ -169,8 +226,52 @@ must_catch = [
     "mirrored left to right",
     "flattened",
     "no faces",
+    "one face missing",
+    "one face doubled",
     "red and blue swapped",
     "everything white",
+    "invisible",
+    "always solid",
+    "no outlines",
+    "one line missing",
+    "all lines joined",
+    "outline thickness lost",
+    "surfaces face the wrong way",
+    "all surfaces face up",
+    "nothing is shaded",
+    "everything is shaded",
     "data all zero",
     "data shifted by one point",
+    "no entry file",
+    "last object not listed",
+    "first object listed twice",
+    "objects listed backwards",
+    "file left behind",
+    "camera looks straight down",
+    "camera turned slightly",
+    "zoom lost",
+    "pins and labels not marked",
+    "labels turn around the wrong point",
+    "background always black",
+    "light left out",
+    "light on the opposite side",
+    "only the last frame",
+    "last frame missing",
+    "pauses left out",
+    "animation backwards",
+    "pictures three frames late",
+    "times one frame late",
+    "camera does not move",
+    "pins not marked in frames",
+    "every frame stores everything",
+    "page: camera looks straight down",
+    "page: zoom lost",
+    "page: pins and labels not marked",
+    "page: labels turn around the wrong point",
+    "page: background always white",
+    "page: last object missing",
+    "page: light left out",
+    "page: light on the opposite side",
+    "page: animation backwards",
+    "page: plays at half speed",
 ]

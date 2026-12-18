@@ -26,6 +26,16 @@ def test_manim_version():
     assert __version__ in out
 
 
+def test_only_our_own_command_is_installed():
+    """A "manim" command would replace the one of the original Manim."""
+    pyproject = (Path(__file__).parents[2] / "pyproject.toml").read_text()
+    scripts = pyproject.split("[project.scripts]")[1].split("\n[")[0]
+    names = [
+        line.split("=")[0].strip(' "') for line in scripts.splitlines() if "=" in line
+    ]
+    assert names == ["manimvtk"]
+
+
 def test_manim_cfg_subcommand():
     command = ["cfg"]
     runner = CliRunner()

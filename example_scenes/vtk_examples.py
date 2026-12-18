@@ -6,13 +6,13 @@ Run these examples to verify VTK integration is working correctly.
 
 Usage:
     # Render with Cairo (default) and export VTK files
-    manim -pql vtk_examples.py Circle2DExample --vtk-export
+    manimvtk -pql vtk_examples.py Circle2DExample --vtk-export
 
     # Render with VTK renderer
-    manim -pql vtk_examples.py Circle2DExample --renderer vtk --vtk-export
+    manimvtk -pql vtk_examples.py Circle2DExample --renderer vtk --vtk-export
 
     # Export time series for ParaView
-    manim -pql vtk_examples.py AnimatedCircle --renderer vtk --vtk-time-series
+    manimvtk -pql vtk_examples.py AnimatedCircle --renderer vtk --vtk-time-series
 
 Examples are organized by complexity:
 1. Basic 2D shapes
@@ -633,4 +633,4 @@ if __name__ == "__main__":
     for scene in EXAMPLE_SCENES:
         print(f"  - {scene.__name__}")
     print()
-    print("Run with: manim -pql vtk_examples.py <SceneName> --vtk-export")
+    print("Run with: manimvtk -pql vtk_examples.py <SceneName> --vtk-export")

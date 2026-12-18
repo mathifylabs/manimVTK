@@ -81,7 +81,8 @@ def _export_vtk_files(
         logger.info(f"VTK static export: {exporter.export_scene(scene)}")
     if vtk_time_series:
         logger.info(f"VTK time series export: {exporter.finish_recording(scene)}")
-        logger.info(f"VTK HTML viewer: {exporter.generate_html_viewer()}")
+    if config.vtk_viewer != "none":
+        logger.info(f"VTK web viewer: {exporter.generate_html_viewer()}")
 
 
 def _render_scene(

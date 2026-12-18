@@ -37,6 +37,17 @@ __all__ = [
 LINE_WIDTH_ARRAY = "LineWidth"
 """Name of the point data that holds the thickness of exported lines, in scene units."""
 
+NORMALS_ARRAY = "Normals"
+"""Name of the point data that says which way a shaded surface faces.
+
+A vector of zero length marks points that Manim does not shade, such as text and flat
+shapes. It is not the active normals array of the file, because other programs would
+then draw those points black.
+"""
+
+SMOOTH_UP_TO_DEGREES = 60
+"""Patches that meet at a larger angle keep a sharp edge between them."""
+
 SCENE_UNITS_PER_STROKE_WIDTH = 0.01
 """How thick Manim draws an outline with a stroke width of 1."""
 
@@ -59,6 +70,7 @@ def _make_polydata(
     triangles: np.ndarray | None = None,
     line: bool = False,
     line_width: float = 0.0,
+    normals: np.ndarray | None = None,
 ) -> Any:
     """Build PolyData from arrays.
 
@@ -77,6 +89,9 @@ def _make_polydata(
         Whether to connect all points by one line.
     line_width : float
         Thickness of the line in scene units.
+    normals : np.ndarray, optional
+        Which way the surface faces at each point, with shape (N, 3) or (3,). If None,
+        the points are not shaded.
     """
     vtk = _get_vtk()
     from vtk.util.numpy_support import numpy_to_vtk
@@ -105,7 +120,54 @@ def _make_polydata(
     widths = numpy_to_vtk(np.full(len(points), line_width, dtype=np.float32), deep=True)
     widths.SetName(LINE_WIDTH_ARRAY)
     polydata.GetPointData().AddArray(widths)
+    facing = np.zeros((len(points), 3), dtype=np.float32)
+    if normals is not None:
+        facing[:] = normals
+    vtk_normals = numpy_to_vtk(facing, deep=True)
+    vtk_normals.SetName(NORMALS_ARRAY)
+    polydata.GetPointData().AddArray(vtk_normals)
     return polydata
+
+
+def _corner_normals(outline: np.ndarray) -> np.ndarray:
+    """Return which way an outline faces at each of its corners, as Manim sees it.
+
+    Manim takes the cross product of the sides that leave a corner. The order of the
+    corners therefore decides which of the two sides of a surface is lit.
+    """
+    ahead = np.roll(outline, -1, axis=0) - outline
+    behind = np.roll(outline, 1, axis=0) - outline
+    normals = np.cross(ahead, behind)
+    lengths = np.linalg.norm(normals, axis=1)
+    flat = lengths <= 1e-12 * max(float(np.abs(outline).max()), 1.0) ** 2
+    if flat.all():
+        return np.tile([0.0, 1.0, 0.0], (len(outline), 1))  # Manim's choice.
+    normals[~flat] /= lengths[~flat, np.newaxis]
+    # Corners where two sides line up, as at the pole of a sphere, take the average.
+    mean = normals[~flat].sum(axis=0)
+    normals[flat] = mean / max(float(np.linalg.norm(mean)), 1e-12)
+    return normals
+
+
+def _smooth_normals(points: np.ndarray, normals: np.ndarray) -> np.ndarray:
+    """Average the normals of points that lie in the same place.
+
+    Patches of a surface do not share points. Without this, each patch would be lit on
+    its own and curved surfaces would look faceted. Normals that differ by more than
+    SMOOTH_UP_TO_DEGREES are left alone, so that real edges stay sharp.
+    """
+    from scipy.spatial import cKDTree
+
+    size = float(np.ptp(points, axis=0).max()) or 1.0
+    limit = np.cos(np.radians(SMOOTH_UP_TO_DEGREES))
+    result = normals.copy()
+    tree = cKDTree(points)
+    for index, group in enumerate(tree.query_ball_point(points, 1e-6 * size)):
+        if len(group) > 1:
+            close = [j for j in group if normals[j] @ normals[index] > limit]
+            total = normals[close].sum(axis=0)
+            result[index] = total / max(float(np.linalg.norm(total)), 1e-12)
+    return result
 
 
 def _append(parts: list[Any]) -> Any:
@@ -158,7 +220,13 @@ def _flat_shape_parts(mobj: VMobject, outlines: str) -> list[Any]:
         gradient = LinearGradient(mobj, rgbas)
         points, triangles = triangulate_fill([sample_subpath(c) for c in subpaths])
         points, triangles = split_at_colors(points, triangles, gradient)
-        parts.append(_make_polydata(points, gradient.colors(points), triangles))
+        normal = None
+        if mobj.shade_in_3d and len(subpaths[0]) > 2:
+            # Manim shades a flat shape by the direction at its first corner.
+            normal = _corner_normals(subpaths[0][:, 0])[0]
+        parts.append(
+            _make_polydata(points, gradient.colors(points), triangles, normals=normal)
+        )
     add_outline(background=False)
     return parts
 
@@ -211,7 +279,9 @@ def surface_to_vtk_polydata(
 
     points: list[np.ndarray] = []
     colors: list[np.ndarray] = []
+    normals: list[np.ndarray] = []
     triangles: list[list[int]] = []
+    patch_points: list[int] = []
     count = 0
 
     # A Surface is a group of patches on a (u, v) grid. Each has its own color, so they
@@ -226,6 +296,15 @@ def surface_to_vtk_polydata(
         else:
             outline = sample_subpath(face.points.reshape(-1, 4, 3))[:-1]
 
+        facing = np.zeros((len(outline), 3))
+        if face.shade_in_3d:
+            if hasattr(face, "u_index"):
+                facing = _corner_normals(outline)
+                patch_points += range(count, count + len(outline))
+            else:
+                facing[:] = _corner_normals(face.get_start_anchors())[0]
+        normals.append(facing)
+
         rgba = [*face.get_fill_color().to_rgb(), face.get_fill_opacity()]
         points.append(outline)
         colors.append(np.tile(np.rint(255 * np.array(rgba)), (len(outline), 1)))
@@ -236,7 +315,15 @@ def surface_to_vtk_polydata(
 
     if not points:
         return vtk.vtkPolyData()
-    return _make_polydata(np.concatenate(points), np.concatenate(colors), triangles)
+    all_points, all_normals = np.concatenate(points), np.concatenate(normals)
+    if patch_points:
+        # Only the patches of the grid are smoothed, not the end caps against them.
+        all_normals[patch_points] = _smooth_normals(
+            all_points[patch_points], all_normals[patch_points]
+        )
+    return _make_polydata(
+        all_points, np.concatenate(colors), triangles, normals=all_normals
+    )
 
 
 def mobject_to_vtk_polydata(mobj: Mobject, outlines: str | None = None) -> Any:

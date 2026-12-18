@@ -80,6 +80,7 @@ def take_pictures() -> dict[str, dict[str, str]]:
     from manimvtk import tempconfig
     from manimvtk.vtk.vtk_exporter import VTKExporter
     from tests.spec import oracles
+    from tests.spec.browsers import start_browsers
     from tests.spec.pictures import (
         ANIMATIONS,
         HEIGHT,
@@ -121,6 +122,23 @@ def take_pictures() -> dict[str, dict[str, str]]:
                 "manim": encode(last_frame(scene)),
                 "export": encode(opened),
             }
+        try:
+            running = start_browsers()
+        except BaseException:  # No browsers here: the checks say so themselves.
+            running = None
+        for name, scene_class in SCENES.items() if running else []:
+            scene, entry = export_like_a_user(scene_class, folder)
+            page = entry.parent / f"{name}_viewer.html"
+            title = re.sub(r"(?<=.)([A-Z])", r" \\1", name).lower()
+            with running.open("chromium", page.as_uri()) as opened:
+                in_browser = opened.picture() if opened.state()["ready"] else None
+            if in_browser is not None:
+                pictures[f"web page: {title}"] = {
+                    "manim": encode(last_frame(scene)),
+                    "export": encode(in_browser),
+                }
+        if running:
+            running.close()
         for name, scene_class in ANIMATIONS.items():
             video, entry = animate_like_a_user(scene_class, folder)
             filmed = oracles.video_frames(video)

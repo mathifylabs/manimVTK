@@ -65,7 +65,7 @@ Export your scenes to industry-standard VTK formats:
     **Output:**
     - `.pvd` collection file
     - Frame-by-frame `.vtp` files
-    - HTML viewer template
+    - Web page that plays the animation
   </Tab>
 </Tabs>
 
@@ -229,13 +229,13 @@ manimvtk -pqh scene.py CFDSurface --vtk-time-series
 ### Interactive Web Workflow
 
 ```bash
-# Export for web viewing
+# Export with a web page
 manimvtk -pqh scene.py MyScene --vtk-export
 
-# The .vtp file can be loaded with vtk.js
+# Open media/vtk/MyScene/MyScene_viewer.html in a browser
 ```
 
-Embed in web applications using vtk.js for interactive 3D visualization.
+The page shows the scene in 3D and needs no server. See [the export guide](/vtk/export#web-page) for its options.
 
 ## Performance Considerations
 

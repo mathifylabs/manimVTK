@@ -31,7 +31,7 @@ media/vtk/MyScene/
 │   └── objects/
 │       ├── 000000.vtp       # One object, used by every frame in which it looks the same
 │       └── ...
-└── MyScene_viewer.html      # HTML viewer template (optional)
+└── MyScene_viewer.html      # Web page that plays the animation
 ```
 
 The export has one entry for every frame of the video, including pauses. Objects that do not change are stored once. It works with the Cairo and VTK renderers. Cached videos are rendered again, because the export needs every frame.

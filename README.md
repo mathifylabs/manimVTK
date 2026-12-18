@@ -14,7 +14,7 @@
 
 **ManimVTK** is a fork of [Manim Community](https://www.manim.community/) that integrates VTK (Visualization Toolkit) for scientific visualization and export capabilities. It keeps Manim's elegant syntax and animation system while adding the ability to:
 
-- **Export VTK assets** for visualization in ParaView, PyVista, and vtk.js
+- **Export VTK assets** for visualization in ParaView, PyVista, and the browser
 - **Render with VTK** for high-quality shaded surfaces
 - **Create time series** animations for CFD and scientific data
 - **Generate interactive 3D datasets** alongside traditional video output
@@ -129,7 +129,7 @@ media/vtk/MyScene/
 ├── MyScene.pvd              # ParaView Data collection file. Open this one
 ├── animation.json           # Camera and objects of every frame, for other viewers
 ├── MyScene_frames/          # The objects. What does not change is stored once
-└── MyScene_viewer.html      # Basic HTML viewer template
+└── MyScene_viewer.html      # Web page that plays the animation
 ```
 
 Load the `.pvd` file in ParaView to scrub through animations using its native time slider.
@@ -142,6 +142,7 @@ Load the `.pvd` file in ParaView to scrub through animations using its native ti
 | `--vtk-export`      | Export final scene to VTK format     |
 | `--vtk-time-series` | Export all frames as VTK time series |
 | `--vtk-outlines`    | Export outlines as `lines` or `tubes` |
+| `--vtk-viewer`      | Web page: `embedded`, `linked` or `none` |
 
 ## 💡 Use Cases
 
@@ -167,11 +168,20 @@ class PressureField(Scene):
 
 ### Interactive Web Viewing
 
-The exported `.vtkjs` files can be embedded in web applications using vtk.js, perfect for:
+Every export comes with `<Scene>_viewer.html`. Open it by double-click: it needs no server and no internet. It shows the scene from Manim's camera, lets you turn and zoom it, and plays animations.
 
-- Educational platforms
-- Research presentations
-- Interactive documentation
+```bash
+manimvtk -ql scene.py MyScene --vtk-export            # MyScene_viewer.html shows the final scene
+manimvtk -ql scene.py MyScene --vtk-time-series       # ... and plays the animation
+```
+
+| `--vtk-viewer` | Page |
+| -------------- | ---- |
+| `embedded`     | Contains the scene, so it works on its own. You can send it as a single file. This is the default. |
+| `linked`       | Reads the exported files next to it. Smaller, and suited to long animations, but it needs a web server. |
+| `none`         | No page. |
+
+The page works in Chrome, Edge, Firefox and Safari, also on phones. 3D objects are shaded as in Manim's video.
 
 ## 🏗 Architecture
 
@@ -196,7 +206,7 @@ ManimVTK adds a new renderer layer:
 │            VTK Export / Viewer Layer                    │
 │  • vtk_exporter.py - File export (.vtp, .vtm, .pvd)   │
 │  • vtk_mobject_adapter.py - Manim → VTK conversion    │
-│  • HTML/vtk.js viewer template                         │
+│  • Web viewer (vtk.js)                                 │
 └─────────────────────────────────────────────────────────┘
 ```
 
@@ -241,7 +251,7 @@ add_vector_field(polydata, "velocity", velocity_vectors)
 The project includes a comprehensive test suite for VTK functionality with 61 tests covering:
 
 - **VTK Mobject Adapter**: Conversion of Manim mobjects to VTK PolyData
-- **VTK Exporter**: File export (.vtp, .vtm, .pvd, .vtkjs)
+- **VTK Exporter**: File export (.vtp, .vtm, .pvd)
 - **VTK Renderer**: Renderer initialization and scene handling
 
 To run the tests:

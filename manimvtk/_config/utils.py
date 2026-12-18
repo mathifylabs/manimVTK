@@ -328,6 +328,7 @@ class ManimConfig(MutableMapping):
         "vtk_export",
         "vtk_time_series",
         "vtk_outlines",
+        "vtk_viewer",
         "vtk_dir",
     }
 
@@ -782,6 +783,7 @@ class ManimConfig(MutableMapping):
             "vtk_export",
             "vtk_time_series",
             "vtk_outlines",
+            "vtk_viewer",
         ]:
             if hasattr(args, key):
                 attr = getattr(args, key)
@@ -1527,6 +1529,20 @@ class ManimConfig(MutableMapping):
     @vtk_outlines.setter
     def vtk_outlines(self, value: str) -> None:
         self._set_from_list("vtk_outlines", value, ["lines", "tubes"])
+
+    @property
+    def vtk_viewer(self) -> str:
+        """Which web page is written next to VTK exports (--vtk-viewer).
+
+        ``"embedded"`` writes a page that contains the scene and works on its own.
+        ``"linked"`` writes a page that reads the exported files next to it, which needs
+        a web server. ``"none"`` writes no page.
+        """
+        return self._d["vtk_viewer"] or "embedded"
+
+    @vtk_viewer.setter
+    def vtk_viewer(self, value: str) -> None:
+        self._set_from_list("vtk_viewer", value, ["embedded", "linked", "none"])
 
     @property
     def vtk_dir(self) -> str:

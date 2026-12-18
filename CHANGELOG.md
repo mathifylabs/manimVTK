@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Every export comes with `<Scene>_viewer.html`, a web page that shows the scene and plays animations in the browser. It opens by double-click and needs no internet. `--vtk-viewer` chooses between `embedded` (default), `linked` and `none`.
+
+- Shading. Every file has a `Normals` array that says how its 3D surfaces face, and `scene.json` and `animation.json` have the position of the light. The web page uses them to shade 3D objects as Manim's video does.
+
+### Removed
+
+- `VTKExporter.export_to_vtkjs`. It wrote a file that no viewer could read. The web page replaces it.
+- The package no longer installs a `manim` command, which could replace the one of the original Manim. Use `manimvtk`. If you had both packages in one environment, reinstall the original one to get its command back: `pip install --force-reinstall --no-deps manim`.
+
 ## 0.20.0
 
 This release rebuilds the VTK export. Files from earlier versions had missing faces, filled holes and lost outlines, so export your scenes again.

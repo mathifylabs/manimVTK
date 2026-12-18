@@ -8,6 +8,7 @@ working when the exporter is rewritten.
 from __future__ import annotations
 
 import json
+import re
 import shutil
 from xml.etree import ElementTree
 
@@ -78,6 +79,18 @@ def _edit_lines(edit):
     return corrupt
 
 
+def _edit_normals(change):
+    def corrupt(polydata):
+        result = _copy(polydata)
+        normals = result.GetPointData().GetArray("Normals")
+        if normals is not None:
+            for i in range(normals.GetNumberOfTuples()):
+                normals.SetTuple3(i, *change(*normals.GetTuple3(i)))
+        return result
+
+    return corrupt
+
+
 def _no_thickness(polydata):
     result = _copy(polydata)
     result.GetPointData().RemoveArray("LineWidth")
@@ -106,6 +119,14 @@ EXPORT = {
     "one line missing": _edit_lines(lambda lines: lines[:-1]),
     "all lines joined": _edit_lines(lambda lines: [sum(lines, [])] if lines else []),
     "outline thickness lost": _no_thickness,
+    "surfaces face the wrong way": _edit_normals(lambda x, y, z: (-x, -y, -z)),
+    "all surfaces face up": _edit_normals(
+        lambda x, y, z: (0, 0, 1) if (x, y, z) != (0, 0, 0) else (0, 0, 0)
+    ),
+    "nothing is shaded": _edit_normals(lambda x, y, z: (0, 0, 0)),
+    "everything is shaded": _edit_normals(
+        lambda x, y, z: (x, y, z) if (x, y, z) != (0, 0, 0) else (0, 0, 1)
+    ),
 }
 
 DATA = {
@@ -163,6 +184,15 @@ def _lose_zoom(view):
     view["camera"].update(viewAngle=22.62, parallelScale=4.0)
 
 
+def _no_light(view):
+    view["light"] = None
+
+
+def _light_opposite(view):
+    if view.get("light"):
+        view["light"] = {"position": [-x for x in view["light"]["position"]]}
+
+
 def _all_in_world(view):
     for item in view["objects"]:
         item["space"] = "world"
@@ -189,6 +219,8 @@ SCENE = {
     "background always black": _edit_view(
         lambda view: view.update(background=[0, 0, 0])
     ),
+    "light left out": _edit_view(_no_light),
+    "light on the opposite side": _edit_view(_light_opposite),
 }
 
 
@@ -283,4 +315,62 @@ ANIMATION = {
     "every frame stores everything": _nothing_shared,
 }
 
-NAMES = [*EXPORT, *DATA, *SCENE, *ANIMATION]
+
+def _edit_page(edit):
+    """Corrupt the scene that is packed into a web page."""
+
+    def corrupt(page):
+        text = page.read_text(encoding="utf-8")
+        match = re.search(
+            r'(<script id="manimvtk-data" type="application/json">)(.*?)(</script>)',
+            text,
+            re.DOTALL,
+        )
+        if match is None:
+            return
+        packed = json.loads(match[2])
+        states = packed["data"].get("states", [packed["data"]])
+        edit(packed["data"], states)
+        new = json.dumps(packed).replace("<", "\\u003c")
+        page.write_text(
+            text[: match.start(2)] + new + text[match.end(2) :], encoding="utf-8"
+        )
+
+    return corrupt
+
+
+def _each_state(edit):
+    return _edit_page(lambda data, states: [edit(state) for state in states])
+
+
+def _reverse_frames(data, states):
+    if "frames" in data:
+        order = [frame["state"] for frame in data["frames"]][::-1]
+        for frame, state in zip(data["frames"], order):
+            frame["state"] = state
+
+
+def _half_speed(data, states):
+    if "frameRate" in data:
+        data["frameRate"] /= 2
+
+
+# These act on the finished web page.
+PAGE = {
+    "page: camera looks straight down": _each_state(_look_down),
+    "page: zoom lost": _each_state(_lose_zoom),
+    "page: pins and labels not marked": _each_state(_all_in_world),
+    "page: labels turn around the wrong point": _each_state(_centers_at_origin),
+    "page: background always white": _each_state(
+        lambda state: state.update(background=[1, 1, 1])
+    ),
+    "page: last object missing": _each_state(
+        lambda state: state.update(objects=state["objects"][:-1])
+    ),
+    "page: light left out": _each_state(_no_light),
+    "page: light on the opposite side": _each_state(_light_opposite),
+    "page: animation backwards": _edit_page(_reverse_frames),
+    "page: plays at half speed": _edit_page(_half_speed),
+}
+
+NAMES = [*EXPORT, *DATA, *SCENE, *ANIMATION, *PAGE]

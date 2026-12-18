@@ -58,8 +58,8 @@ dependencies = [
 
 
 [project.scripts]
+# No "manim" command: it would replace the one of the original Manim.
 "manimvtk" = "manimvtk.__main__:main"
-"manim" = "manimvtk.__main__:main"
 
 [project.urls]
 repository = "https://github.com/mathifylabs/manimVTK"
@@ -91,6 +91,7 @@ dev = [
     "hypothesis>=6.100.0",
     "matplotlib>=3.9.4",
     "myst-parser>=3.0.1",
+    "playwright>=1.49",
     "pre-commit>=4.1.0",
     "pygithub>=2.5.0",
     "pytest>=8.3.4",
