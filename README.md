@@ -181,7 +181,7 @@ manimvtk -ql scene.py MyScene --vtk-time-series       # ... and plays the animat
 | `linked`       | Reads the exported files next to it. Smaller, and suited to long animations, but it needs a web server. |
 | `none`         | No page. |
 
-The page works in Chrome, Edge, Firefox and Safari, also on phones. It shows the colors of the scene without lighting.
+The page works in Chrome, Edge, Firefox and Safari, also on phones. 3D objects are shaded as in Manim's video.
 
 ## 🏗 Architecture
 

@@ -6,6 +6,8 @@
 
 - Every export comes with `<Scene>_viewer.html`, a web page that shows the scene and plays animations in the browser. It opens by double-click and needs no internet. `--vtk-viewer` chooses between `embedded` (default), `linked` and `none`.
 
+- Shading. Every file has a `Normals` array that says how its 3D surfaces face, and `scene.json` and `animation.json` have the position of the light. The web page uses them to shade 3D objects as Manim's video does.
+
 ### Removed
 
 - `VTKExporter.export_to_vtkjs`. It wrote a file that no viewer could read. The web page replaces it.
