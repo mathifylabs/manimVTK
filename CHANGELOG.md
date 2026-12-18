@@ -1,17 +1,30 @@
 # Changelog
 
-## Unreleased
+## 0.21.0
+
+Exports now come with a web page that shows them, and 3D objects are shaded. The package no longer installs a `manim` command.
+
+### Removed
+
+- The `manim` command. The package installs only `manimvtk`, so it no longer replaces the command of the original Manim. Change `manim` to `manimvtk` in your scripts. If you had both packages in one environment, reinstall the original one to get its command back: `pip install --force-reinstall --no-deps manim`.
+- `VTKExporter.export_to_vtkjs`. It wrote a file that no viewer could read. The web page replaces it.
 
 ### Added
 
 - Every export comes with `<Scene>_viewer.html`, a web page that shows the scene and plays animations in the browser. It opens by double-click and needs no internet. `--vtk-viewer` chooses between `embedded` (default), `linked` and `none`.
-
 - Shading. Every file has a `Normals` array that says how its 3D surfaces face, and `scene.json` and `animation.json` have the position of the light. The web page uses them to shade 3D objects as Manim's video does.
 
-### Removed
+### Changed files
 
-- `VTKExporter.export_to_vtkjs`. It wrote a file that no viewer could read. The web page replaces it.
-- The package no longer installs a `manim` command, which could replace the one of the original Manim. Use `manimvtk`. If you had both packages in one environment, reinstall the original one to get its command back: `pip install --force-reinstall --no-deps manim`.
+- The `Normals` array and the `light` entry are additions. Nothing that 0.20.0 wrote has moved or changed, and the colors in the files are the same as before.
+- The page with everything inside it adds about 1.4 MB to an export. Use `--vtk-viewer linked` or `none` for a smaller one.
+
+### Known limits
+
+- Images are not exported, and the OpenGL renderer is not supported. Both cause a warning.
+- The grid lines between the patches of a surface are not exported.
+- Outlines are not shaded.
+- `--renderer vtk` leaves objects that do not move out of the video. The exported files and the web page are not affected.
 
 ## 0.20.0
 
