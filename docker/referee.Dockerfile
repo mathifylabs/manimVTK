@@ -33,4 +33,8 @@ WORKDIR /deps
 COPY --from=dependencies /deps/ ./
 RUN uv sync --frozen --no-cache --no-install-project --extra vtk --extra scientific --extra jupyterlab \
     && uv pip install --no-cache --python /opt/venv/bin/python hatchling editables
+# The browsers that judge the web viewer, with the system libraries they need.
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/browsers
+RUN playwright install --with-deps chromium firefox webkit \
+    && rm -rf /var/lib/apt/lists/*
 WORKDIR /work

@@ -12,8 +12,10 @@ from hypothesis import HealthCheck, Phase, settings
 import manimvtk.vtk.vtk_exporter as exporter_module
 from manimvtk import tempconfig
 from manimvtk.vtk import vtk_mobject_adapter
+from manimvtk.vtk.web_viewer import write_viewer
 
 from . import pictures, reference, sabotage
+from .browsers import start_browsers
 
 PROMISES = tomllib.loads((Path(__file__).parent / "promises.toml").read_text())
 PROMISES.pop("sabotage")
@@ -47,6 +49,8 @@ def pytest_collection_modifyitems(config, items):
         # Checks that fail anyway cannot notice anything. Start with the likely ones.
         broken = {c for p in PROMISES.values() for c in p["known_broken"]}
         likely = "test_surfaces"
+        if name in sabotage.PAGE:
+            likely = "test_viewer"
         if name in sabotage.SCENE:
             likely = "test_scenes"
         elif name in sabotage.ANIMATION:
@@ -111,7 +115,7 @@ def _choose_exporter(request, monkeypatch):
                 attach,
                 lambda data, label, values, _f=original: _f(data, label, spoil(values)),
             )
-    elif name and name not in {**sabotage.SCENE, **sabotage.ANIMATION}:
+    elif name and name not in {**sabotage.SCENE, **sabotage.ANIMATION, **sabotage.PAGE}:
         raise pytest.UsageError(f"unknown sabotage: {name}")
     monkeypatch.setattr(exporter_module, "mobject_to_vtk_polydata", convert)
 
@@ -163,5 +167,44 @@ def export_animation(request, tmp_path):
         if corrupt:
             corrupt(entry)
         return video, entry
+
+    return run
+
+
+@pytest.fixture(scope="session")
+def browsers():
+    """Chromium, Firefox and WebKit, each started once."""
+    running = start_browsers()
+    yield running
+    running.close()
+
+
+@pytest.fixture
+def export_page(request, tmp_path):
+    """Export a scene or an animation with its web page. Returns scene, video and page."""
+
+    def run(scene_class, animated=False, embed=True):
+        judging_reference = request.config.getoption("--exporter") == "reference"
+        scene = video = None
+        if animated:
+            write = reference.AnimationWriter if judging_reference else None
+            video, entry = pictures.animate_like_a_user(
+                scene_class, tmp_path, write=write
+            )
+            description = entry.parent / "animation.json"
+        else:
+            write = reference.export_scene if judging_reference else None
+            scene, entry = pictures.export_like_a_user(
+                scene_class, tmp_path, write=write
+            )
+            description = entry.parent / "scene.json"
+        page = description.parent / f"{scene_class.__name__}_viewer.html"
+        if judging_reference or not embed:
+            # The viewer has to show any export that follows the documented layout.
+            page = write_viewer(description, scene_class.__name__, embed)
+        corrupt = sabotage.PAGE.get(request.config.getoption("--sabotage"))
+        if corrupt:
+            corrupt(page)
+        return scene, video, page
 
     return run

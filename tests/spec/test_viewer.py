@@ -1,0 +1,483 @@
+"""Checks for the VIEWER promises. See promises.toml for what each one means.
+
+Real browsers open the exported page. Their pictures are compared with Manim's.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from manimvtk import DEGREES, YELLOW, Scene, Sphere, Text, ThreeDScene, config
+from manimvtk.vtk import VTKExporter
+
+from . import oracles
+from .browsers import ENGINES, served
+from .pictures import ANIMATIONS, SCENES, compare, last_frame
+
+ROOT = Path(__file__).parents[2]
+every_engine = pytest.mark.parametrize("engine", ENGINES)
+
+
+class BigLabel(ThreeDScene):
+    """A label that faces the viewer and fills much of the picture."""
+
+    def construct(self):
+        self.camera.should_apply_shading = False
+        self.set_camera_orientation(phi=70 * DEGREES, theta=20 * DEGREES)
+        self.add(Sphere(radius=0.3, resolution=4))
+        label = Text("Label", color=YELLOW, font_size=160).move_to([0, 1, 1])
+        self.add_fixed_orientation_mobjects(label)
+
+
+def assert_shows_a_scene(opened):
+    state = opened.state()
+    assert state["ready"], f"the page says: {state['text'] or opened.errors}"
+    assert not opened.errors, opened.errors
+    assert not state["loading"], "it still says that it is loading"
+    assert not state["message"], state["text"]
+    assert state["stage"], "the scene is hidden"
+
+
+def assert_shows_a_message(opened, *words):
+    state = opened.state()
+    assert state["message"], "there is no message"
+    assert not state["loading"], "it still says that it is loading"
+    assert not state["stage"], "the empty scene is still shown"
+    for word in words:
+        assert word.lower() in state["text"].lower(), state["text"]
+
+
+def yellow(picture):
+    """Where a picture is yellow, and the box around it."""
+    red, green, blue = (picture[:, :, i].astype(int) for i in range(3))
+    found = (red > 150) & (green > 150) & (blue < 90)
+    ys, xs = np.nonzero(found)
+    assert len(xs) > 50, "the label is not visible"
+    return found, (xs.max() - xs.min() + 1, ys.max() - ys.min() + 1)
+
+
+# VIEWER-1: opens by double-click
+
+
+@pytest.mark.promise("VIEWER-1")
+@every_engine
+def test_opens_as_a_file_without_internet(browsers, export_page, engine):
+    _, _, page = export_page(SCENES["TiltedTorus"])
+    with browsers.open(engine, page.as_uri()) as opened:
+        assert_shows_a_scene(opened)
+        assert not opened.network, f"it asked the internet for {opened.network}"
+        assert (opened.picture().max(axis=2) > 40).mean() > 0.02, "nothing is drawn"
+
+
+@pytest.mark.promise("VIEWER-1")
+def test_page_is_a_single_file(export_page):
+    _, _, page = export_page(SCENES["TiltedTorus"])
+    text = page.read_text(encoding="utf-8")
+    before_scripts = text.split("<script")[0]
+    assert not re.search(r"(src|href)\s*=", before_scripts), "it refers to other files"
+    assert page.stat().st_size < 3_000_000
+
+
+@pytest.mark.promise("VIEWER-1")
+def test_every_export_has_a_page(export_page):
+    _, _, page = export_page(SCENES["CloseUp"])
+    assert page.exists()
+    _, _, page = export_page(ANIMATIONS["Shapes"], animated=True)
+    assert page.exists()
+    assert config.vtk_viewer == "embedded"
+
+
+# VIEWER-2: opens like the last frame
+
+
+@pytest.mark.promise("VIEWER-2")
+@every_engine
+@pytest.mark.parametrize("name", [*SCENES, "BigLabel"])
+def test_opens_like_the_last_frame(browsers, export_page, name, engine):
+    scene, _, page = export_page({**SCENES, "BigLabel": BigLabel}[name])
+    with browsers.open(engine, page.as_uri()) as opened:
+        assert_shows_a_scene(opened)
+        compare(last_frame(scene), opened.picture(), f"page {name} {engine}", 0.97, 10)
+
+
+@pytest.mark.promise("VIEWER-2")
+def test_background_color(browsers, export_page):
+    class Colored(Scene):
+        def construct(self):
+            self.camera.background_color = "#204060"
+            self.add(Text("x"))
+
+    _, _, page = export_page(Colored)
+    with browsers.open("chromium", page.as_uri()) as opened:
+        corner = opened.picture()[5, 5]
+    np.testing.assert_allclose(corner, [0x20, 0x40, 0x60], atol=3)
+
+
+# VIEWER-3: turn, move and zoom
+
+
+@pytest.mark.promise("VIEWER-3")
+@every_engine
+def test_turning_and_resetting(browsers, export_page, engine):
+    _, _, page = export_page(SCENES["TiltedTorus"])
+    with browsers.open(engine, page.as_uri()) as opened:
+        before = opened.picture()
+        _, label = yellow(before)
+        opened.drag(140, 60)
+        turned = opened.picture()
+
+        assert not opened.state()["following"]
+        assert opened.page.inner_text("#reset") == "Reset view"
+        blue = lambda p: (p[:, :, 2] > 120) & (p[:, :, 0] < 120)  # noqa: E731
+        both = (blue(before) & blue(turned)).sum() / (blue(before) | blue(turned)).sum()
+        assert both < 0.9, "the scene did not turn"
+        # The title is pinned to the top left corner.
+        np.testing.assert_allclose(turned[:70, :160], before[:70, :160], atol=40)
+        assert np.abs(turned[:70, :160].astype(int) - before[:70, :160]).mean() < 1
+        # The label still faces the viewer: same shape, although it has moved.
+        _, now = yellow(turned)
+        assert now == pytest.approx(label, rel=0.15), "the label is distorted"
+
+        opened.page.click("#reset")
+        compare(before, opened.picture(), f"reset {engine}", 0.995, 2)
+        assert opened.state()["following"]
+        assert not opened.page.is_visible("#reset"), "there is nothing to reset now"
+
+
+@pytest.mark.promise("VIEWER-3")
+@every_engine
+def test_zooming(browsers, export_page, engine):
+    _, _, page = export_page(SCENES["TiltedTorus"])
+    with browsers.open(engine, page.as_uri()) as opened:
+        before = opened.picture()
+        box = opened.page.locator("#view").bounding_box()
+        opened.page.mouse.move(
+            box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+        )
+        opened.page.mouse.wheel(0, -400)
+        opened.page.wait_for_timeout(400)
+        after = opened.picture()
+        blue = lambda p: ((p[:, :, 2] > 120) & (p[:, :, 0] < 120)).sum()  # noqa: E731
+        assert blue(after) != pytest.approx(blue(before), rel=0.1), "nothing got larger"
+        assert np.abs(after[:70, :160].astype(int) - before[:70, :160]).mean() < 1
+
+
+# VIEWER-4: plays animations
+
+
+@pytest.mark.promise("VIEWER-4")
+@every_engine
+@pytest.mark.parametrize("name", ["Shapes", "Orbit"])
+def test_frames_match_the_video(browsers, export_page, name, engine):
+    _, video, page = export_page(ANIMATIONS[name], animated=True)
+    filmed = oracles.video_frames(video)
+    with browsers.open(engine, page.as_uri()) as opened:
+        assert_shows_a_scene(opened)
+        state = opened.state()
+        assert state["controls"], "there are no controls"
+        assert state["frameCount"] == len(filmed)
+        for index in sorted(
+            {0, len(filmed) // 3, 2 * len(filmed) // 3, len(filmed) - 1}
+        ):
+            opened.call(f"showFrame({index})")
+            if (filmed[index].max(axis=2) > 40).sum() < 50:
+                continue
+            compare(
+                filmed[index],
+                opened.picture(),
+                f"page {name} {index} {engine}",
+                0.93,
+                14,
+            )
+
+
+@pytest.mark.promise("VIEWER-4")
+@every_engine
+def test_plays_at_the_speed_of_the_video(browsers, export_page, engine):
+    _, video, page = export_page(ANIMATIONS["Shapes"], animated=True)
+    frames = len(oracles.video_frames(video))
+    with browsers.open(engine, page.as_uri()) as opened:
+        rate = opened.state()["frameRate"]
+        opened.page.evaluate("window.started = performance.now()")
+        opened.page.click("#play")
+        assert opened.state()["playing"]
+        opened.page.wait_for_timeout(1000)
+        frame, elapsed = opened.page.evaluate(
+            "[window.manimvtkViewer.frame(), (performance.now() - window.started) / 1000]"
+        )
+        assert frame == pytest.approx(elapsed * rate, abs=2.5), "wrong speed"
+
+        opened.page.click("#play")  # Pause.
+        paused = opened.state()
+        assert not paused["playing"]
+        opened.page.wait_for_timeout(300)
+        assert opened.state()["frame"] == paused["frame"], "it went on after pausing"
+
+        opened.page.click("#play")
+        opened.page.wait_for_function(
+            "!window.manimvtkViewer.isPlaying()", timeout=15000
+        )
+        total = opened.page.evaluate("(performance.now() - window.started) / 1000")
+        assert opened.state()["frame"] == frames - 1, (
+            "it did not stop on the last frame"
+        )
+        assert total == pytest.approx(frames / rate + 0.3, rel=0.3)
+
+
+@pytest.mark.promise("VIEWER-4")
+@every_engine
+def test_scrubbing(browsers, export_page, engine):
+    _, _, page = export_page(ANIMATIONS["Shapes"], animated=True)
+    with browsers.open(engine, page.as_uri()) as opened:
+        opened.page.focus("#slider")
+        for _ in range(3):
+            opened.page.keyboard.press("ArrowRight")
+        assert opened.state()["frame"] == 3
+        assert "0:00.3" in opened.page.inner_text("#time")
+        opened.page.evaluate(
+            """() => {
+                const slider = document.getElementById('slider');
+                slider.value = '12';
+                slider.dispatchEvent(new Event('input', { bubbles: true }));
+            }"""
+        )
+        assert opened.state()["frame"] == 12
+
+
+@pytest.mark.promise("VIEWER-4")
+@every_engine
+def test_playing_follows_the_camera_again(browsers, export_page, engine):
+    """Pause, turn the scene, play: the animation of the camera has to be visible."""
+    _, video, page = export_page(ANIMATIONS["Orbit"], animated=True)
+    filmed = oracles.video_frames(video)
+    with browsers.open(engine, page.as_uri()) as opened:
+        assert not opened.page.is_visible("#reset")
+        opened.drag(150, 40)
+        assert not opened.state()["following"]
+        # The page has to say whose view this is, or playing seems to do nothing.
+        assert opened.page.inner_text("#reset") == "Follow animation camera"
+        opened.page.click("#play")
+        assert opened.state()["following"], "playing did not give the camera back"
+        assert not opened.page.is_visible("#reset")
+        opened.page.wait_for_function(
+            "!window.manimvtkViewer.isPlaying()", timeout=15000
+        )
+        compare(filmed[-1], opened.picture(), f"after playing {engine}", 0.93, 14)
+
+        # Whoever turns the scene while it plays keeps control, and it keeps playing.
+        opened.page.click("#play")
+        opened.drag(-120, 30)
+        state = opened.state()
+        assert not state["following"]
+        assert state["playing"], "turning the scene stopped the animation"
+        assert opened.page.is_visible("#reset")
+        opened.page.click("#reset")
+        assert opened.state()["following"]
+
+
+# VIEWER-5: every browser, and phones
+
+
+@pytest.mark.promise("VIEWER-5")
+@pytest.mark.parametrize(
+    ("engine", "device"),
+    [
+        ("webkit", "iPhone 13"),
+        ("chromium", "Pixel 7"),
+        ("webkit", "iPhone 13 landscape"),
+    ],
+)
+def test_fits_a_phone(browsers, export_page, engine, device):
+    _, _, page = export_page(ANIMATIONS["Orbit"], animated=True)
+    phone = dict(browsers.devices[device])
+    phone.pop("default_browser_type", None)
+    with browsers.open(engine, page.as_uri(), **phone) as opened:
+        assert_shows_a_scene(opened)
+        opened.page.tap("#view")  # Take the view over, so that the button shows.
+        layout = opened.page.evaluate(
+            """() => {
+                const box = (id) => document.getElementById(id).getBoundingClientRect();
+                return {
+                    wide: document.documentElement.scrollWidth, tall: document.documentElement.scrollHeight,
+                    width: innerWidth, height: innerHeight,
+                    stage: box('stage').toJSON(), play: box('play').toJSON(),
+                    slider: box('slider').toJSON(), reset: box('reset').toJSON(),
+                };
+            }"""
+        )
+        assert layout["wide"] <= layout["width"], "it scrolls sideways"
+        assert layout["tall"] <= layout["height"], "it scrolls up and down"
+        stage = layout["stage"]
+        assert stage["width"] > 0.5 * min(layout["width"], layout["height"] * 16 / 9)
+        assert stage["right"] <= layout["width"] + 1, "the scene is cut off"
+        assert stage["bottom"] <= layout["height"] + 1, "the scene is cut off"
+        for name in ("play", "reset"):
+            assert layout[name]["height"] >= 44, f"{name} is too low to tap"
+            assert layout[name]["width"] >= 44, f"{name} is too narrow to tap"
+        assert layout["reset"]["right"] <= layout["width"], "the button is cut off"
+        assert layout["play"]["bottom"] <= layout["height"] + 1, (
+            "the controls are cut off"
+        )
+        assert layout["slider"]["width"] > 80
+
+        opened.page.tap("#play")
+        assert opened.state()["playing"]
+
+
+@pytest.mark.promise("VIEWER-5")
+def test_a_finger_turns_the_scene(browsers, export_page):
+    _, _, page = export_page(SCENES["TiltedTorus"])
+    phone = dict(browsers.devices["Pixel 7"])
+    phone.pop("default_browser_type", None)
+    with browsers.open("chromium", page.as_uri(), **phone) as opened:
+        before = opened.picture()
+        box = opened.page.locator("#view").bounding_box()
+        x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+        # Real touch input, as from a finger. Made-up events are not treated the same.
+        touch = opened.page.context.new_cdp_session(opened.page)
+        finger = lambda dx: [{"x": x + dx, "y": y + dx / 3, "id": 1}]  # noqa: E731
+        touch.send(
+            "Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": finger(0)}
+        )
+        for step in range(1, 9):
+            touch.send(
+                "Input.dispatchTouchEvent",
+                {"type": "touchMove", "touchPoints": finger(12 * step)},
+            )
+            opened.settle()
+        touch.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+        opened.settle()
+
+        assert not opened.state()["following"], "the touch was ignored"
+        blue = lambda p: (p[:, :, 2] > 120) & (p[:, :, 0] < 120)  # noqa: E731
+        after = opened.picture()
+        both = (blue(before) & blue(after)).sum() / (blue(before) | blue(after)).sum()
+        assert both < 0.95, "the scene did not turn"
+        scroll = opened.page.evaluate("[scrollX, scrollY, visualViewport.scale]")
+        assert scroll == [0, 0, 1], "the page moved instead of the scene"
+
+
+# VIEWER-6: says what is wrong
+
+
+@pytest.mark.promise("VIEWER-6")
+@every_engine
+def test_linked_page_opened_as_a_file_works_or_explains_itself(
+    browsers, export_page, engine
+):
+    """Most browsers do not let a page that was opened as a file read other files."""
+    scene, _, page = export_page(SCENES["CloseUp"], embed=False)
+    with browsers.open(engine, page.as_uri()) as opened:
+        if opened.state()["ready"]:  # Firefox allows it.
+            compare(last_frame(scene), opened.picture(), f"file {engine}", 0.97, 10)
+        else:
+            assert_shows_a_message(
+                opened, "scene.json", "web server", "--vtk-viewer embedded"
+            )
+
+
+@pytest.mark.promise("VIEWER-6")
+@every_engine
+def test_linked_page_works_on_a_server(browsers, export_page, engine):
+    scene, _, page = export_page(SCENES["CloseUp"], embed=False)
+    assert page.stat().st_size < 2_000_000
+    with (
+        served(page.parent) as address,
+        browsers.open(engine, f"{address}/{page.name}") as opened,
+    ):
+        assert_shows_a_scene(opened)
+        compare(last_frame(scene), opened.picture(), f"linked {engine}", 0.97, 10)
+
+
+@pytest.mark.promise("VIEWER-6")
+def test_missing_file_is_named(browsers, export_page):
+    _, _, page = export_page(SCENES["CloseUp"], embed=False)
+    view = json.loads((page.parent / "scene.json").read_text())
+    lost = view["objects"][0]["file"]
+    (page.parent / lost).unlink()
+    with (
+        served(page.parent) as address,
+        browsers.open("chromium", f"{address}/{page.name}") as opened,
+    ):
+        assert_shows_a_message(opened, lost, "404")
+
+
+DAMAGE = {
+    "newer format": (
+        lambda text: text.replace('"version":1', '"version":99', 1),
+        ["version 99", "Export"],
+    ),
+    "cut off": (lambda text: text.replace('{"data":', '{"data"', 1), ["damaged"]),
+    "broken object": (
+        lambda text: re.sub(
+            r'("files":\{"[^"]+":")[A-Za-z0-9+/]{40}', r"\1" + "A" * 40, text, count=1
+        ),
+        ["not a valid VTK file"],
+    ),
+    "no frames": (
+        lambda text: re.sub(r'"frames":\[.*?\]', '"frames":[]', text, count=1),
+        ["no frames"],
+    ),
+}
+
+
+@pytest.mark.promise("VIEWER-6")
+@pytest.mark.parametrize("name", DAMAGE)
+def test_damaged_pages_say_so(browsers, export_page, name):
+    damage, words = DAMAGE[name]
+    _, _, page = export_page(ANIMATIONS["Shapes"], animated=True)
+    text = page.read_text(encoding="utf-8")
+    damaged = damage(text)
+    assert damaged != text, "the damage did not apply"
+    page.write_text(damaged, encoding="utf-8")
+    with browsers.open("chromium", page.as_uri()) as opened:
+        assert_shows_a_message(opened, *words)
+
+
+@pytest.mark.promise("VIEWER-6")
+@every_engine
+def test_browser_without_3d_graphics(browsers, export_page, engine):
+    _, _, page = export_page(SCENES["CloseUp"])
+    no_webgl = (
+        "const real = HTMLCanvasElement.prototype.getContext;"
+        "HTMLCanvasElement.prototype.getContext = function (kind, ...rest) {"
+        "  return /webgl/.test(kind) ? null : real.call(this, kind, ...rest); };"
+    )
+    with browsers.open(engine, page.as_uri(), before=no_webgl) as opened:
+        assert_shows_a_message(opened, "WebGL")
+
+
+# VIEWER-7: promises only what works
+
+
+@pytest.mark.promise("VIEWER-7")
+def test_docs_mention_only_what_exists():
+    pages = [ROOT / "README.md", *(ROOT / "docs").rglob("*.mdx")]
+    for page in pages:
+        text = page.read_text(encoding="utf-8")
+        for gone in (".vtkjs", "export_to_vtkjs", "viewer template"):
+            assert gone not in text, f"{page.relative_to(ROOT)} mentions {gone}"
+    assert not hasattr(VTKExporter, "export_to_vtkjs")
+    assert "--vtk-viewer" in (ROOT / "docs/vtk/export.mdx").read_text(encoding="utf-8")
+
+
+@pytest.mark.promise("VIEWER-7")
+def test_packaged_page_is_built_from_the_current_source():
+    digest = hashlib.sha256()
+    for name in ("src/page.html", "src/page.js", "src/viewer.js", "package-lock.json"):
+        source = (ROOT / "viewer" / name).read_text(encoding="utf-8")
+        digest.update(source.replace("\r\n", "\n").encode())
+    built = (ROOT / "manimvtk/vtk/viewer/SOURCE_HASH").read_text().strip()
+    assert built == digest.hexdigest(), (
+        "run `npm run build` in viewer/ and commit the result"
+    )
+    notices = (ROOT / "manimvtk/vtk/viewer/THIRD_PARTY_LICENSES.txt").read_text(
+        encoding="utf-8"
+    )
+    assert "@kitware/vtk.js" in notices

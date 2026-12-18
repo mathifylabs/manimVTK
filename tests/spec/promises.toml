@@ -151,6 +151,41 @@ title = "Complete after reuse, exact for parts"
 promise = "The export is complete when Manim reuses a cached video, and covers exactly the part that is rendered."
 known_broken = []
 
+[VIEWER-1]
+title = "Opens by double-click"
+promise = "The exported page shows the scene when it is opened as a file: no server, no internet, no setup."
+known_broken = []
+
+[VIEWER-2]
+title = "Opens like the last frame"
+promise = "The page opens looking like the last frame of the video: angle, background, pinned titles and labels."
+known_broken = []
+
+[VIEWER-3]
+title = "Turn, move and zoom"
+promise = "The scene can be turned and zoomed. Pinned titles stay in place, labels keep facing the viewer, and one button brings the original view back."
+known_broken = []
+
+[VIEWER-4]
+title = "Plays animations"
+promise = "Animations play, pause and scrub at the speed of the video, and each frame shows the right moment. Playing always follows the camera of the animation."
+known_broken = []
+
+[VIEWER-5]
+title = "Every browser, and phones"
+promise = "The page works in Chrome, Firefox and Safari, on a computer and on a phone."
+known_broken = []
+
+[VIEWER-6]
+title = "Says what is wrong"
+promise = "If a scene cannot be shown, the page says why. It never stays blank or loads forever."
+known_broken = []
+
+[VIEWER-7]
+title = "Promises only what works"
+promise = "The README and the docs describe only what exists, and the page in the package is built from its current source."
+known_broken = []
+
 # Corruptions that the checks must notice. This list may only get longer.
 [sabotage]
 must_catch = [

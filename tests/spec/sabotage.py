@@ -8,6 +8,7 @@ working when the exporter is rewritten.
 from __future__ import annotations
 
 import json
+import re
 import shutil
 from xml.etree import ElementTree
 
@@ -283,4 +284,60 @@ ANIMATION = {
     "every frame stores everything": _nothing_shared,
 }
 
-NAMES = [*EXPORT, *DATA, *SCENE, *ANIMATION]
+
+def _edit_page(edit):
+    """Corrupt the scene that is packed into a web page."""
+
+    def corrupt(page):
+        text = page.read_text(encoding="utf-8")
+        match = re.search(
+            r'(<script id="manimvtk-data" type="application/json">)(.*?)(</script>)',
+            text,
+            re.DOTALL,
+        )
+        if match is None:
+            return
+        packed = json.loads(match[2])
+        states = packed["data"].get("states", [packed["data"]])
+        edit(packed["data"], states)
+        new = json.dumps(packed).replace("<", "\\u003c")
+        page.write_text(
+            text[: match.start(2)] + new + text[match.end(2) :], encoding="utf-8"
+        )
+
+    return corrupt
+
+
+def _each_state(edit):
+    return _edit_page(lambda data, states: [edit(state) for state in states])
+
+
+def _reverse_frames(data, states):
+    if "frames" in data:
+        order = [frame["state"] for frame in data["frames"]][::-1]
+        for frame, state in zip(data["frames"], order):
+            frame["state"] = state
+
+
+def _half_speed(data, states):
+    if "frameRate" in data:
+        data["frameRate"] /= 2
+
+
+# These act on the finished web page.
+PAGE = {
+    "page: camera looks straight down": _each_state(_look_down),
+    "page: zoom lost": _each_state(_lose_zoom),
+    "page: pins and labels not marked": _each_state(_all_in_world),
+    "page: labels turn around the wrong point": _each_state(_centers_at_origin),
+    "page: background always white": _each_state(
+        lambda state: state.update(background=[1, 1, 1])
+    ),
+    "page: last object missing": _each_state(
+        lambda state: state.update(objects=state["objects"][:-1])
+    ),
+    "page: animation backwards": _edit_page(_reverse_frames),
+    "page: plays at half speed": _edit_page(_half_speed),
+}
+
+NAMES = [*EXPORT, *DATA, *SCENE, *ANIMATION, *PAGE]
