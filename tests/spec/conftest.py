@@ -53,6 +53,8 @@ def pytest_collection_modifyitems(config, items):
             likely = "test_viewer"
         if "light" in name or "shaded" in name or "face" in name:
             likely = "test_shading"
+        if name in sabotage.COMMAND:
+            likely = "test_vtk_only"
         if name in sabotage.SCENE:
             likely = "test_scenes"
         elif name in sabotage.ANIMATION:
@@ -117,7 +119,12 @@ def _choose_exporter(request, monkeypatch):
                 attach,
                 lambda data, label, values, _f=original: _f(data, label, spoil(values)),
             )
-    elif name and name not in {**sabotage.SCENE, **sabotage.ANIMATION, **sabotage.PAGE}:
+    elif name and name not in {
+        **sabotage.SCENE,
+        **sabotage.ANIMATION,
+        **sabotage.PAGE,
+        **sabotage.COMMAND,
+    }:
         raise pytest.UsageError(f"unknown sabotage: {name}")
     monkeypatch.setattr(exporter_module, "mobject_to_vtk_polydata", convert)
     if request.config.getoption("--exporter") == "reference":

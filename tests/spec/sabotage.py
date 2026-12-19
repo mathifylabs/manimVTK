@@ -373,4 +373,8 @@ PAGE = {
     "page: plays at half speed": _edit_page(_half_speed),
 }
 
-NAMES = [*EXPORT, *DATA, *SCENE, *ANIMATION, *PAGE]
+# These act on the command while it runs with --vtk-only.
+COMMAND: dict = {}
+
+
+NAMES = [*EXPORT, *DATA, *SCENE, *ANIMATION, *PAGE, *COMMAND]
