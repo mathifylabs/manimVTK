@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `--vtk-only` writes the 3D files and the web page without drawing the scene, so there is no video and no picture. The files are the same as without it. A 3D scene that took a minute to export takes a few seconds. Alone it exports the end state, and with `--vtk-time-series` every frame.
+
 ## 0.21.0
 
 Exports now come with a web page that shows them, and 3D objects are shaded. The package no longer installs a `manim` command.
