@@ -12,6 +12,7 @@ import numpy as np
 
 from manimvtk import config, logger
 
+from ._vtk import load_vtk_for_files
 from .flat_shapes import (
     LinearGradient,
     build_tube,
@@ -53,15 +54,8 @@ SCENE_UNITS_PER_STROKE_WIDTH = 0.01
 
 
 def _get_vtk():
-    """Lazy import of VTK to avoid import errors when VTK is not installed."""
-    try:
-        import vtk
-
-        return vtk
-    except ImportError as e:
-        raise ImportError(
-            "VTK is required for the VTK renderer. Install it with: pip install vtk"
-        ) from e
+    """The parts of VTK that an export needs. Fails clearly if VTK is not installed."""
+    return load_vtk_for_files()
 
 
 def _make_polydata(
@@ -94,7 +88,7 @@ def _make_polydata(
         the points are not shaded.
     """
     vtk = _get_vtk()
-    from vtk.util.numpy_support import numpy_to_vtk
+    numpy_to_vtk = vtk.numpy_to_vtk
 
     polydata = vtk.vtkPolyData()
     if len(points) == 0:

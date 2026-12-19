@@ -267,6 +267,28 @@ class TestGenerateHTMLViewer:
         assert "<title>A&amp;b</title>" in content
 
 
+def test_export_loads_only_the_parts_of_vtk_that_write_files(tmp_path):
+    """Loading all of VTK takes about a second, and an export has no use for most of it."""
+    import subprocess
+    import sys
+
+    script = (
+        "import sys\n"
+        "from manimvtk import Circle, Sphere\n"
+        "from manimvtk.vtk import VTKExporter\n"
+        "exporter = VTKExporter(sys.argv[1], 'Small')\n"
+        "exporter.export_scene_static([Circle(), Sphere()])\n"
+        "exporter.generate_html_viewer()\n"
+        "assert 'vtk' not in sys.modules, 'all of VTK was loaded'\n"
+        "drawing = [m for m in sys.modules if m.startswith('vtkmodules.vtkRendering')]\n"
+        "assert not drawing, drawing\n"
+    )
+    done = subprocess.run(
+        [sys.executable, "-c", script, str(tmp_path)], capture_output=True, text=True
+    )
+    assert done.returncode == 0, done.stderr
+
+
 class TestVTKFileContent:
     """Tests that verify the content of exported VTK files."""
 

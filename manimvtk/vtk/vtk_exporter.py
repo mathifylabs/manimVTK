@@ -17,6 +17,7 @@ from xml.etree import ElementTree
 
 from manimvtk import config
 
+from ._vtk import load_vtk_for_files
 from .scene_view import (
     VIEW_VERSION,
     describe_view,
@@ -35,15 +36,8 @@ __all__ = ["VTKExporter"]
 
 
 def _get_vtk():
-    """Lazy import of VTK to avoid import errors when VTK is not installed."""
-    try:
-        import vtk
-
-        return vtk
-    except ImportError as e:
-        raise ImportError(
-            "VTK is required for VTK export. Install it with: pip install vtk"
-        ) from e
+    """The parts of VTK that an export needs. Fails clearly if VTK is not installed."""
+    return load_vtk_for_files()
 
 
 def _remove_numbered(folder: Path, stem: str) -> None:
