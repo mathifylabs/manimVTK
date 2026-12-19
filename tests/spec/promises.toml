@@ -220,48 +220,17 @@ known_broken = []
 [ONLY-1]
 title = "Same files without the video"
 promise = "With --vtk-only, the 3D files and the web page are exactly the files of an export without it."
-known_broken = [
-    "test_same_files_as_a_normal_export[TiltedTorus-end state]",
-    "test_same_files_as_a_normal_export[TiltedTorus-every frame]",
-    "test_same_files_as_a_normal_export[RolledView-end state]",
-    "test_same_files_as_a_normal_export[RolledView-every frame]",
-    "test_same_files_as_a_normal_export[CloseUp-end state]",
-    "test_same_files_as_a_normal_export[CloseUp-every frame]",
-    "test_same_files_as_a_normal_export[Shapes-end state]",
-    "test_same_files_as_a_normal_export[Shapes-every frame]",
-    "test_same_files_as_a_normal_export[Updaters-end state]",
-    "test_same_files_as_a_normal_export[Updaters-every frame]",
-    "test_same_files_as_a_normal_export[Orbit-end state]",
-    "test_same_files_as_a_normal_export[Orbit-every frame]",
-]
+known_broken = []
 
 [ONLY-2]
 title = "Nothing drawn, nothing else written"
 promise = "With --vtk-only, the scene is never drawn, and no video or picture is written."
-known_broken = [
-    "test_nothing_is_drawn_or_written[TiltedTorus-end state]",
-    "test_nothing_is_drawn_or_written[TiltedTorus-every frame]",
-    "test_nothing_is_drawn_or_written[RolledView-end state]",
-    "test_nothing_is_drawn_or_written[RolledView-every frame]",
-    "test_nothing_is_drawn_or_written[CloseUp-end state]",
-    "test_nothing_is_drawn_or_written[CloseUp-every frame]",
-    "test_nothing_is_drawn_or_written[Shapes-end state]",
-    "test_nothing_is_drawn_or_written[Shapes-every frame]",
-    "test_nothing_is_drawn_or_written[Updaters-end state]",
-    "test_nothing_is_drawn_or_written[Updaters-every frame]",
-    "test_nothing_is_drawn_or_written[Orbit-end state]",
-    "test_nothing_is_drawn_or_written[Orbit-every frame]",
-]
+known_broken = []
 
 [ONLY-3]
 title = "One flag is enough"
 promise = "Alone, --vtk-only exports the end state. With --vtk-time-series it exports every frame. It refuses the renderers that it cannot work with."
-known_broken = [
-    "test_the_flag_alone_exports_the_end_state",
-    "test_with_time_series_it_exports_every_frame",
-    "test_other_renderers_are_refused[vtk]",
-    "test_other_renderers_are_refused[opengl]",
-]
+known_broken = []
 
 [sabotage]
 must_catch = [
@@ -320,4 +289,8 @@ must_catch = [
     "page: light on the opposite side",
     "page: animation backwards",
     "page: plays at half speed",
+    "vtk-only still draws",
+    "vtk-only still writes a video",
+    "vtk-only leaves out pauses",
+    "vtk-only jumps to the end",
 ]
