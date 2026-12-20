@@ -106,6 +106,8 @@ def _no_point_sizes(polydata):
 
 def _larger_points(polydata):
     result = _copy(polydata)
+    if result.GetPointData().GetArray("PointSize") is None:
+        return result  # Nothing to draw, so no sizes.
     sizes = vtk.vtkFloatArray()
     sizes.DeepCopy(result.GetPointData().GetArray("PointSize"))
     for i in range(sizes.GetNumberOfTuples()):
