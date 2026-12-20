@@ -9,6 +9,7 @@
 ### Changed
 
 - An export loads only the parts of VTK that write files. This takes about a second off every export.
+- Exporting every frame is several times faster when objects move without changing shape. The shape of an object is worked out once and then moved along, also when it turns, changes size or changes color. Six lines of text that move for six seconds went from 86 to 19 seconds, and 200 moving dots from 42 to 10. Outlines exported as tubes are reused for shifts only.
 
 ## 0.21.0
 

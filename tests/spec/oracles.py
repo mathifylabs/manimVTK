@@ -43,6 +43,13 @@ def read_polydata(path: Path):
     return reader.GetOutput()
 
 
+def write_polydata(data, path: Path) -> None:
+    writer = vtk.vtkXMLPolyDataWriter()
+    writer.SetFileName(str(path))
+    writer.SetInputData(data)
+    writer.Write()
+
+
 def read_mesh(path: Path) -> Mesh:
     triangulate = vtk.vtkTriangleFilter()
     triangulate.SetInputData(read_polydata(path))

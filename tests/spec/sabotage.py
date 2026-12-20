@@ -406,6 +406,46 @@ def _skips_animations(monkeypatch):
     monkeypatch.setattr(FilesOnlyRenderer, "__init__", skipping)
 
 
+def _reuse(change):
+    """Corrupt the pieces of shapes that were only moved."""
+
+    def spoil(monkeypatch):
+        from manimvtk.vtk import vtk_mobject_adapter as adapter
+
+        move = adapter._moved_pieces
+
+        def moved(mobj, known, outlines):
+            return change(move(mobj, known, outlines), mobj, known, adapter)
+
+        monkeypatch.setattr(adapter, "_moved_pieces", moved)
+
+    return spoil
+
+
+def _stay(pieces, mobj, known, adapter):
+    return None if pieces is None else known.pieces
+
+
+def _old_colors(pieces, mobj, known, adapter):
+    if pieces is None:
+        return None
+    return [new._replace(colors=old.colors) for new, old in zip(pieces, known.pieces)]
+
+
+def _anything_goes(monkeypatch):
+    from manimvtk.vtk import vtk_mobject_adapter as adapter
+
+    monkeypatch.setattr(adapter, "SAME_SHAPE_WITHIN", 1e9)
+
+
+# These act on the reuse of shapes between the frames of an animation.
+REUSE = {
+    "reused shapes stay where they were": _reuse(_stay),
+    "reused shapes keep their old color": _reuse(_old_colors),
+    "changed shapes are reused": _anything_goes,
+}
+
+
 # These act on the command while it runs with --vtk-only.
 COMMAND = {
     "vtk-only still draws": _still_draws,
@@ -415,4 +455,4 @@ COMMAND = {
 }
 
 
-NAMES = [*EXPORT, *DATA, *SCENE, *ANIMATION, *PAGE, *COMMAND]
+NAMES = [*EXPORT, *DATA, *SCENE, *ANIMATION, *PAGE, *COMMAND, *REUSE]

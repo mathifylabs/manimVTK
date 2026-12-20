@@ -16,7 +16,7 @@ __all__ = ["load_vtk_for_files"]
 def load_vtk_for_files() -> SimpleNamespace:
     """Return the VTK classes that an export uses, as attributes of one object."""
     try:
-        from vtkmodules.util.numpy_support import numpy_to_vtk
+        from vtkmodules.util.numpy_support import numpy_to_vtk, numpy_to_vtkIdTypeArray
         from vtkmodules.vtkCommonCore import vtkFloatArray, vtkPoints
         from vtkmodules.vtkCommonDataModel import (
             vtkCellArray,
@@ -32,6 +32,7 @@ def load_vtk_for_files() -> SimpleNamespace:
         ) from e
     return SimpleNamespace(
         numpy_to_vtk=numpy_to_vtk,
+        numpy_to_vtkIdTypeArray=numpy_to_vtkIdTypeArray,
         vtkAppendPolyData=vtkAppendPolyData,
         vtkCellArray=vtkCellArray,
         vtkCompositeDataSet=vtkCompositeDataSet,

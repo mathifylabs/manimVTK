@@ -55,6 +55,8 @@ def pytest_collection_modifyitems(config, items):
             likely = "test_shading"
         if name in sabotage.COMMAND:
             likely = "test_vtk_only"
+        if name in sabotage.REUSE:
+            likely = "test_reuse"
         if name in sabotage.SCENE:
             likely = "test_scenes"
         elif name in sabotage.ANIMATION:
@@ -124,8 +126,11 @@ def _choose_exporter(request, monkeypatch):
         **sabotage.ANIMATION,
         **sabotage.PAGE,
         **sabotage.COMMAND,
+        **sabotage.REUSE,
     }:
         raise pytest.UsageError(f"unknown sabotage: {name}")
+    if name in sabotage.REUSE:
+        sabotage.REUSE[name](monkeypatch)
     monkeypatch.setattr(exporter_module, "mobject_to_vtk_polydata", convert)
     if request.config.getoption("--exporter") == "reference":
         monkeypatch.setattr(reference, "convert", convert)

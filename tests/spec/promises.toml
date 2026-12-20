@@ -232,6 +232,16 @@ title = "One flag is enough"
 promise = "Alone, --vtk-only exports the end state. With --vtk-time-series it exports every frame. It refuses the renderers that it cannot work with."
 known_broken = []
 
+[REUSE-1]
+title = "Reused work changes nothing"
+promise = "A shape that only moved, turned, changed size or changed color is exported exactly as if it had been worked out from nothing."
+known_broken = []
+
+[REUSE-2]
+title = "Moving shapes cost little"
+promise = "In an animation, the shape of an object is worked out once, and not again for every frame in which it only moves."
+known_broken = []
+
 [sabotage]
 must_catch = [
     "all points at the origin",
@@ -293,4 +303,7 @@ must_catch = [
     "vtk-only still writes a video",
     "vtk-only leaves out pauses",
     "vtk-only jumps to the end",
+    "reused shapes stay where they were",
+    "reused shapes keep their old color",
+    "changed shapes are reused",
 ]
