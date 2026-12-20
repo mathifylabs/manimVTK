@@ -13,12 +13,32 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from manimvtk import DEGREES, YELLOW, Scene, Sphere, Text, ThreeDScene, config
+from manimvtk import (
+    DEGREES,
+    DOWN,
+    LEFT,
+    ORIGIN,
+    OUT,
+    RIGHT,
+    UP,
+    YELLOW,
+    Circle,
+    Line,
+    ParametricFunction,
+    Rectangle,
+    Scene,
+    Sphere,
+    Square,
+    Star,
+    Text,
+    ThreeDScene,
+    config,
+)
 from manimvtk.vtk import VTKExporter
 
 from . import oracles
 from .browsers import ENGINES, served
-from .pictures import ANIMATIONS, SCENES, compare, last_frame
+from .pictures import ANIMATIONS, HEIGHT, SCENES, WIDTH, compare, last_frame
 
 ROOT = Path(__file__).parents[2]
 every_engine = pytest.mark.parametrize("engine", ENGINES)
@@ -33,6 +53,96 @@ class BigLabel(ThreeDScene):
         self.add(Sphere(radius=0.3, resolution=4))
         label = Text("Label", color=YELLOW, font_size=160).move_to([0, 1, 1])
         self.add_fixed_orientation_mobjects(label)
+
+
+RED, GREEN, BLUE, WHITE = "#FF0000", "#00FF00", "#0000FF", "#FFFFFF"
+
+
+class ThickOutlines(Scene):
+    """Outlines from very thick to very thin, with corners, over and under insides."""
+
+    def construct(self):
+        self.add(Line(6 * LEFT + 3.3 * UP, 6 * RIGHT + 3.3 * UP, stroke_width=30))
+        self.add(Line(6 * LEFT + 2.6 * UP, 6 * RIGHT + 2.6 * UP, stroke_width=2))
+        self.add(Circle(1.2, color=RED, stroke_width=24).move_to(5 * LEFT + 0.6 * UP))
+        self.add(Star(5, outer_radius=1.4, color=YELLOW, stroke_width=14).shift(UP))
+        corner = Line(ORIGIN, 2 * RIGHT, color=GREEN, stroke_width=20)
+        corner.add_line_to(2 * RIGHT + 0.5 * UP).add_line_to(0.3 * UP)
+        self.add(corner.move_to(4.5 * RIGHT + 0.8 * UP))
+        # An inside that comes later covers an outline, an own inside does not.
+        self.add(
+            Line(6 * LEFT + 2 * DOWN, 1 * LEFT + 2 * DOWN, color=RED).set_stroke(
+                width=40
+            )
+        )
+        self.add(
+            Square(1.8, color=GREEN, fill_opacity=1, stroke_width=0).move_to(
+                3.5 * LEFT + 2 * DOWN
+            )
+        )
+        self.add(
+            Square(1.8, fill_color=BLUE, fill_opacity=1, stroke_color=YELLOW)
+            .set_stroke(width=20)
+            .move_to(3.5 * RIGHT + 2 * DOWN)
+        )
+
+
+class OutlinesInSpace(ThreeDScene):
+    """Outlines seen from the side: on the floor, upright, curved, pinned and facing."""
+
+    def construct(self):
+        self.camera.should_apply_shading = False
+        self.set_camera_orientation(phi=70 * DEGREES, theta=-50 * DEGREES, zoom=0.8)
+        self.add(
+            Circle(2.5, fill_color=BLUE, fill_opacity=1, stroke_color=RED).set_stroke(
+                width=16
+            )
+        )
+        self.add(
+            Line(4 * LEFT, 4 * RIGHT, color=GREEN, stroke_width=10).shift(3 * DOWN)
+        )
+        self.add(Line(ORIGIN, 3 * OUT, color=YELLOW, stroke_width=16))
+        self.add(
+            ParametricFunction(
+                lambda t: [3.5 * np.cos(t), 3.5 * np.sin(t), t / 3],
+                t_range=[0, 6],
+                color=WHITE,
+                stroke_width=10,
+            )
+        )
+        pinned = Rectangle(width=3, height=1.2, color=GREEN, stroke_width=14)
+        self.add_fixed_in_frame_mobjects(pinned.to_corner(UP + LEFT))
+        facing = Circle(0.6, color=YELLOW, stroke_width=14).move_to([0, 4, 2])
+        self.add_fixed_orientation_mobjects(facing)
+
+
+class OutlinesFilmed(ThreeDScene):
+    """A camera that moves around outlines."""
+
+    def construct(self):
+        self.camera.should_apply_shading = False
+        self.set_camera_orientation(phi=20 * DEGREES, theta=-90 * DEGREES)
+        self.add(Circle(2.5, color=RED, stroke_width=20))
+        self.add(Line(ORIGIN, 3 * OUT, color=YELLOW, stroke_width=20))
+        self.add(Line(3 * LEFT, 3 * RIGHT, color=GREEN, stroke_width=20))
+        self.move_camera(phi=75 * DEGREES, theta=-30 * DEGREES, zoom=1.2, run_time=0.6)
+
+
+class Bands(Scene):
+    """Thick outlines whose thickness can be measured in a picture."""
+
+    def construct(self):
+        self.add(Line(6 * LEFT, ORIGIN, color=RED, stroke_width=30))
+        self.add(Square(2, color=GREEN, fill_opacity=1, stroke_width=0))
+        self.add(
+            Square(2, fill_color=BLUE, fill_opacity=1, stroke_color=YELLOW)
+            .set_stroke(width=20)
+            .move_to(4 * RIGHT)
+        )
+        # Seen from its end at first.
+        self.add(
+            Line(ORIGIN, 2 * OUT, color=WHITE, stroke_width=30).shift(5 * LEFT + 2 * UP)
+        )
 
 
 def assert_shows_a_scene(opened):
@@ -279,6 +389,120 @@ def test_playing_follows_the_camera_again(browsers, export_page, engine):
         assert opened.page.is_visible("#reset")
         opened.page.click("#reset")
         assert opened.state()["following"]
+
+
+# VIEWER-8: outlines as thick as in the video
+
+PIXELS = HEIGHT / 8  # One scene unit in a picture of a scene that was not zoomed.
+
+
+def painted(picture, color):
+    """Where a picture has one of the pure colors."""
+    wanted = np.array([int(color[i : i + 2], 16) > 128 for i in (1, 3, 5)])
+    return ((picture > 128) == wanted).all(axis=2)
+
+
+def column(x):
+    return int(round(WIDTH / 2 + x * PIXELS))
+
+
+@pytest.mark.promise("VIEWER-8")
+@every_engine
+@pytest.mark.parametrize("name", ["ThickOutlines", "OutlinesInSpace"])
+def test_outlines_are_as_thick_as_manim_draws_them(browsers, export_page, name, engine):
+    scene, _, page = export_page(
+        {"ThickOutlines": ThickOutlines, "OutlinesInSpace": OutlinesInSpace}[name]
+    )
+    with browsers.open(engine, page.as_uri()) as opened:
+        assert_shows_a_scene(opened)
+        compare(last_frame(scene), opened.picture(), f"page {name} {engine}", 0.93, 12)
+
+
+@pytest.mark.promise("VIEWER-8")
+@every_engine
+def test_outlines_follow_the_camera_of_an_animation(browsers, export_page, engine):
+    _, video, page = export_page(OutlinesFilmed, animated=True)
+    filmed = oracles.video_frames(video)
+    with browsers.open(engine, page.as_uri()) as opened:
+        assert_shows_a_scene(opened)
+        for index in (0, len(filmed) // 2, len(filmed) - 1):
+            opened.call(f"showFrame({index})")
+            compare(
+                filmed[index],
+                opened.picture(),
+                f"page OutlinesFilmed {index} {engine}",
+                0.9,
+                14,
+            )
+
+
+@pytest.mark.promise("VIEWER-8")
+@every_engine
+def test_outlines_stay_thick_from_the_side(browsers, export_page, engine):
+    _, _, page = export_page(Bands)
+    camera = json.loads((page.parent / "scene.json").read_text())["camera"]
+    with browsers.open(engine, page.as_uri()) as opened:
+
+        def measure():
+            picture = opened.picture()
+            return {
+                "the line": painted(picture, RED)[:, column(-3.5)].sum(),
+                "the line under the square": painted(picture, RED)[
+                    :, column(-0.5)
+                ].sum(),
+                "the outline around its inside": painted(picture, "#FFFF00")[
+                    :, column(4)
+                ].sum(),
+                "the square": painted(picture, GREEN)[:, column(0)].sum(),
+            }
+
+        front = measure()
+        assert front["the line"] == pytest.approx(0.3 * PIXELS, abs=1.5)
+        assert front["the line under the square"] == 0
+        assert front["the outline around its inside"] == pytest.approx(
+            0.4 * PIXELS, abs=2.5
+        )
+        assert front["the square"] == pytest.approx(2 * PIXELS, abs=2)
+
+        # Look from 60 degrees to the side, turning around the red line.
+        away = np.linalg.norm(np.subtract(camera["position"], camera["focalPoint"]))
+        tilt = np.radians(60)
+        side = {
+            **camera,
+            "position": list(
+                np.array(camera["focalPoint"])
+                + away * np.array([0, -np.sin(tilt), np.cos(tilt)])
+            ),
+            "viewUp": [0, float(np.cos(tilt)), float(np.sin(tilt))],
+        }
+        opened.call(f"setCamera({json.dumps(side)})")
+        turned = measure()
+        assert turned["the square"] == pytest.approx(PIXELS, abs=2), (
+            "the view did not turn"
+        )
+        assert turned["the line"] == pytest.approx(0.3 * PIXELS, abs=1.5)
+        assert turned["the line under the square"] == 0
+        assert turned["the outline around its inside"] == pytest.approx(
+            0.4 * PIXELS, abs=2.5
+        )
+        # The line that points up from the scene is now seen from its side.
+        row = int(round(HEIGHT / 2 - (2 * np.cos(tilt) + 1 * np.sin(tilt)) * PIXELS))
+        upright = painted(opened.picture(), WHITE)[row].sum()
+        assert upright == pytest.approx(0.3 * PIXELS, abs=1.5)
+
+        # Zooming in by hand makes outlines thicker, like everything else.
+        opened.call("resetView()")
+        box = opened.page.locator("#view").bounding_box()
+        opened.page.mouse.move(
+            box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+        )
+        for _ in range(3):
+            opened.page.mouse.wheel(0, -400)
+            opened.page.wait_for_timeout(200)
+        closer = measure()
+        grown = closer["the square"] / front["the square"]
+        assert grown > 1.15, "nothing got larger"
+        assert closer["the line"] == pytest.approx(grown * front["the line"], abs=2)
 
 
 # VIEWER-5: every browser, and phones

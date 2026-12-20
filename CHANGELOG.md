@@ -6,6 +6,10 @@
 
 - `--vtk-only` writes the 3D files and the web page without drawing the scene, so there is no video and no picture. The files are the same as without it. A 3D scene that took a minute to export takes a few seconds. Alone it exports the end state, and with `--vtk-time-series` every frame.
 
+### Fixed
+
+- The web page draws outlines as thick as Manim does. Before, every outline was one pixel thin, whatever its thickness: lines, circles, plotted curves, grids and the borders of tables. Outlines keep their thickness when the scene is turned, and get thicker when you zoom in. The exported files have not changed.
+
 ### Changed
 
 - An export loads only the parts of VTK that write files. This takes about a second off every export.
