@@ -6,7 +6,9 @@ to VTK PolyData objects for export and visualization.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+import weakref
+from contextlib import contextmanager
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 import numpy as np
 
@@ -22,6 +24,8 @@ from .flat_shapes import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from manimvtk.mobject.mobject import Mobject
     from manimvtk.mobject.three_d.three_dimensions import Surface
     from manimvtk.mobject.types.point_cloud_mobject import PMobject
@@ -63,7 +67,7 @@ def _make_polydata(
     colors: np.ndarray,
     triangles: np.ndarray | None = None,
     line: bool = False,
-    line_width: float = 0.0,
+    line_width: float | np.ndarray = 0.0,
     normals: np.ndarray | None = None,
 ) -> Any:
     """Build PolyData from arrays.
@@ -81,8 +85,8 @@ def _make_polydata(
         Faces as point indices with shape (T, 3).
     line : bool
         Whether to connect all points by one line.
-    line_width : float
-        Thickness of the line in scene units.
+    line_width : float or np.ndarray
+        Thickness of the line in scene units, for all points or for each one.
     normals : np.ndarray, optional
         Which way the surface faces at each point, with shape (N, 3) or (3,). If None,
         the points are not shaded.
@@ -111,7 +115,8 @@ def _make_polydata(
     vtk_colors = numpy_to_vtk(np.asarray(colors, dtype=np.uint8), deep=True)
     vtk_colors.SetName("Colors")
     polydata.GetPointData().SetScalars(vtk_colors)
-    widths = numpy_to_vtk(np.full(len(points), line_width, dtype=np.float32), deep=True)
+    widths = np.array(np.broadcast_to(line_width, len(points)), dtype=np.float32)
+    widths = numpy_to_vtk(widths, deep=True)
     widths.SetName(LINE_WIDTH_ARRAY)
     polydata.GetPointData().AddArray(widths)
     facing = np.zeros((len(points), 3), dtype=np.float32)
@@ -178,20 +183,34 @@ def _append(parts: list[Any]) -> Any:
     return append_filter.GetOutput()
 
 
-def _flat_shape_parts(mobj: VMobject, outlines: str) -> list[Any]:
-    """Convert the fill and the outlines of one VMobject, without its submobjects."""
+class _Piece(NamedTuple):
+    """One fill or one outline of a shape, as plain arrays."""
+
+    points: np.ndarray
+    colors: np.ndarray
+    triangles: np.ndarray | None
+    line: bool
+    line_width: float
+    normal: np.ndarray | None
+    source: str
+    """``"fill"``, ``"stroke"`` or ``"background stroke"``."""
+
+
+def _fresh_pieces(mobj: VMobject, outlines: str) -> list[_Piece]:
+    """Work out the fill and the outlines of one VMobject, without its submobjects."""
     subpaths = [
         np.asarray(path).reshape(-1, 4, 3)
         for path in mobj.get_subpaths()
         if len(path) >= 4
     ]
-    parts = []
+    pieces = []
 
     def add_outline(background: bool) -> None:
         width = mobj.get_stroke_width(background) * SCENE_UNITS_PER_STROKE_WIDTH
         rgbas = mobj.get_stroke_rgbas(background)
         if width <= 0 or np.max(rgbas[:, 3]) <= 0:
             return
+        source = "background stroke" if background else "stroke"
         gradient = LinearGradient(mobj, rgbas)
         for curves in subpaths:
             # Colors change along straight sides too, so those need points in between.
@@ -200,12 +219,13 @@ def _flat_shape_parts(mobj: VMobject, outlines: str) -> list[Any]:
                 continue
             if outlines == "tubes":
                 solid, triangles, centers = build_tube(points, width / 2)
-                parts.append(_make_polydata(solid, gradient.colors(centers), triangles))
+                colors = gradient.colors(centers)
+                pieces.append(
+                    _Piece(solid, colors, triangles, False, 0.0, None, source)
+                )
             else:
                 colors = gradient.colors(points)
-                parts.append(
-                    _make_polydata(points, colors, line=True, line_width=width)
-                )
+                pieces.append(_Piece(points, colors, None, True, width, None, source))
 
     # The same order in which Manim paints.
     add_outline(background=True)
@@ -214,15 +234,208 @@ def _flat_shape_parts(mobj: VMobject, outlines: str) -> list[Any]:
         gradient = LinearGradient(mobj, rgbas)
         points, triangles = triangulate_fill([sample_subpath(c) for c in subpaths])
         points, triangles = split_at_colors(points, triangles, gradient)
-        normal = None
-        if mobj.shade_in_3d and len(subpaths[0]) > 2:
-            # Manim shades a flat shape by the direction at its first corner.
-            normal = _corner_normals(subpaths[0][:, 0])[0]
-        parts.append(
-            _make_polydata(points, gradient.colors(points), triangles, normals=normal)
-        )
+        colors = gradient.colors(points)
+        normal = _flat_shape_normal(mobj)
+        pieces.append(_Piece(points, colors, triangles, False, 0.0, normal, "fill"))
     add_outline(background=False)
-    return parts
+    return pieces
+
+
+def _flat_shape_normal(mobj: VMobject) -> np.ndarray | None:
+    """Return which way a flat shape faces, or None if Manim does not shade it."""
+    if not mobj.shade_in_3d:
+        return None
+    for path in mobj.get_subpaths():
+        if len(path) >= 12:
+            # Manim shades a flat shape by the direction at its first corner.
+            return _corner_normals(np.asarray(path).reshape(-1, 4, 3)[:, 0])[0]
+        if len(path) >= 4:
+            break
+    return None
+
+
+class _Remembered:
+    """The pieces of a shape as they were worked out, and what they were worked out from."""
+
+    def __init__(self, mobj: VMobject, look: tuple, pieces: list[_Piece]) -> None:
+        self.shape = weakref.ref(mobj)
+        self.look = look
+        self.pieces = pieces
+        self.points = np.array(mobj.points, dtype=float)
+        self.center = self.points.mean(axis=0)
+        self.offsets = self.points - self.center
+        self.size = float(np.abs(self.offsets).max())
+        self.solve = np.linalg.pinv(self.offsets, rcond=1e-9)
+        self.rank = int(np.linalg.matrix_rank(self.offsets, tol=1e-9 * self.size))
+
+
+_remembered: dict[int, _Remembered] | None = None
+SAME_SHAPE_WITHIN = 1e-9
+"""How far a shape may be from a moved copy of its former self, relative to its size."""
+
+
+@contextmanager
+def reusing_shapes(memory: dict) -> Iterator[None]:
+    """Let conversions reuse the work on shapes that have only moved since last time.
+
+    Sampling the curves of a shape and filling it is most of the work of an export. A
+    shape that was moved, turned, resized, stretched or recolored still has the same
+    curves and the same fill, so its points only need to be moved along.
+
+    Parameters
+    ----------
+    memory : dict
+        Where the shapes are remembered. Pass the same one for every frame.
+    """
+    global _remembered
+    before, _remembered = _remembered, memory
+    try:
+        yield
+    finally:
+        _remembered = before
+
+
+def _look(mobj: VMobject, outlines: str) -> tuple | None:
+    """Describe what decides the pieces of a shape besides its points and its colors.
+
+    Returns None for a shape whose pieces also depend on where it is, as with a
+    gradient, which follows the frame around the shape.
+    """
+    look: list = [outlines]
+    for rgbas, width in (
+        (mobj.get_stroke_rgbas(True), mobj.get_stroke_width(True)),
+        (mobj.get_fill_rgbas(), 1.0),
+        (mobj.get_stroke_rgbas(False), mobj.get_stroke_width(False)),
+    ):
+        visible = bool(width > 0 and np.max(rgbas[:, 3]) > 0)
+        if visible and len(rgbas) != 1:
+            return None
+        # A tube is as thick as the outline, a line only says how thick it is.
+        look.append((visible, float(width) if outlines == "tubes" else None))
+    return tuple(look)
+
+
+def _moved_pieces(mobj: VMobject, known: _Remembered, outlines: str) -> list | None:
+    """Move the remembered pieces of a shape to where it is now, if that is exact."""
+    points = np.asarray(mobj.points, dtype=float)
+    if points.shape != known.points.shape:
+        return None
+    center = points.mean(axis=0)
+    offsets = points - center
+    within = SAME_SHAPE_WITHIN * max(known.size, float(np.abs(offsets).max()))
+
+    if np.abs(offsets - known.offsets).max() <= within:
+        move = None  # Only shifted.
+    else:
+        move = known.solve @ offsets
+        if np.abs(known.offsets @ move - offsets).max() > within:
+            return None  # The shape itself changed.
+        stretch = np.linalg.svd(move, compute_uv=False)[: known.rank]
+        if known.rank == 0 or stretch[-1] < 1e-3 * stretch[0]:
+            return None  # Squashed flat. A fresh look decides what is left of it.
+        if outlines == "tubes":
+            # The corners of a tube depend on how its path lies in space, so a tube
+            # that was turned or resized is not the same as a new one.
+            return None
+
+    colors = {
+        "background stroke": mobj.get_stroke_rgbas(True)[0],
+        "fill": mobj.get_fill_rgbas()[0],
+        "stroke": mobj.get_stroke_rgbas(False)[0],
+    }
+    widths = {
+        "background stroke": mobj.get_stroke_width(True),
+        "stroke": mobj.get_stroke_width(False),
+    }
+    normal = _flat_shape_normal(mobj)
+    pieces = []
+    for piece in known.pieces:
+        moved = piece.points - known.center
+        moved = (moved if move is None else moved @ move) + center
+        color = np.rint(255 * np.asarray(colors[piece.source], dtype=float))
+        pieces.append(
+            piece._replace(
+                points=moved,
+                colors=np.tile(color.astype(np.uint8), (len(moved), 1)),
+                line_width=(
+                    widths[piece.source] * SCENE_UNITS_PER_STROKE_WIDTH
+                    if piece.line
+                    else 0.0
+                ),
+                normal=normal if piece.source == "fill" else None,
+            )
+        )
+    return pieces
+
+
+def _flat_shape_pieces(mobj: VMobject, outlines: str) -> list[_Piece]:
+    """Return the fill and the outlines of one VMobject, without its submobjects."""
+    if _remembered is None:
+        return _fresh_pieces(mobj, outlines)
+    look = _look(mobj, outlines)
+    known = _remembered.get(id(mobj))
+    if (
+        look is not None
+        and known is not None
+        and known.shape() is mobj
+        and known.look == look
+    ):
+        pieces = _moved_pieces(mobj, known, outlines)
+        if pieces is not None:
+            return pieces
+    pieces = _fresh_pieces(mobj, outlines)
+    if look is not None:
+        _remembered[id(mobj)] = _Remembered(mobj, look, pieces)
+    else:
+        _remembered.pop(id(mobj), None)
+    return pieces
+
+
+def _pieces_to_polydata(pieces: list[_Piece]) -> Any:
+    """Build one PolyData from pieces, with their points and cells in the given order."""
+    vtk = _get_vtk()
+    pieces = [piece for piece in pieces if len(piece.points) > 0]
+    if not pieces:
+        return vtk.vtkPolyData()
+
+    counts = [len(piece.points) for piece in pieces]
+    starts = np.concatenate([[0], np.cumsum(counts)])
+    normals = np.zeros((starts[-1], 3), dtype=np.float32)
+    widths = np.zeros(starts[-1], dtype=np.float32)
+    faces, line_ends, line_points = [], [0], []
+    for piece, start, count in zip(pieces, starts, counts):
+        if piece.normal is not None:
+            normals[start : start + count] = piece.normal
+        if piece.line:
+            widths[start : start + count] = piece.line_width
+            line_points.append(np.arange(start, start + count))
+            line_ends.append(line_ends[-1] + count)
+        if piece.triangles is not None and len(piece.triangles) > 0:
+            faces.append(np.asarray(piece.triangles, dtype=np.int64) + start)
+
+    polydata = _make_polydata(
+        np.concatenate([piece.points for piece in pieces]),
+        np.concatenate([piece.colors for piece in pieces]),
+        line_width=widths,
+        normals=normals,
+    )
+    if faces:
+        corners = np.concatenate(faces).reshape(-1)
+        polydata.SetPolys(_cells(np.arange(0, len(corners) + 1, 3), corners))
+    if line_points:
+        polydata.SetLines(_cells(np.array(line_ends), np.concatenate(line_points)))
+    return polydata
+
+
+def _cells(ends: np.ndarray, corners: np.ndarray) -> Any:
+    """Build cells from the indices of their points. Cell ``i`` has ``corners[ends[i]:ends[i + 1]]``."""
+    vtk = _get_vtk()
+    cells = vtk.vtkCellArray()
+    cells.SetData(
+        vtk.numpy_to_vtkIdTypeArray(np.asarray(ends, dtype=np.int64), deep=True),
+        vtk.numpy_to_vtkIdTypeArray(np.asarray(corners, dtype=np.int64), deep=True),
+    )
+    return cells
 
 
 def vmobject_to_vtk_polydata(mobj: VMobject, outlines: str | None = None) -> Any:
@@ -348,24 +561,34 @@ def mobject_to_vtk_polydata(mobj: Mobject, outlines: str | None = None) -> Any:
     from manimvtk.mobject.types.vectorized_mobject import VMobject
 
     outlines = outlines or config.vtk_outlines
-    parts = []
+    parts: list[Any] = []
+    pieces: list[_Piece] = []
+
+    def finish_pieces() -> None:
+        # Flat shapes that follow each other become one part, in a single step.
+        if pieces:
+            parts.append(_pieces_to_polydata(pieces))
+            pieces.clear()
 
     def collect(member: Mobject) -> None:
         if isinstance(member, Surface):
             # A Surface converts its own faces.
+            finish_pieces()
             parts.append(surface_to_vtk_polydata(member))
             return
         if isinstance(member, AbstractImageMobject):
             logger.warning("VTK export does not support images. Leaving one out.")
         elif len(member.points) > 0:
             if isinstance(member, VMobject):
-                parts.extend(_flat_shape_parts(member, outlines))
+                pieces.extend(_flat_shape_pieces(member, outlines))
             elif isinstance(member, PMobject):
+                finish_pieces()
                 parts.append(_point_cloud_to_vtk_polydata(member))
         for submobject in member.submobjects:
             collect(submobject)
 
     collect(mobj)
+    finish_pieces()
     return _append(parts)
 
 

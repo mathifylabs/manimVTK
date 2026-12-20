@@ -25,7 +25,7 @@ from .scene_view import (
     mobjects_in_drawing_order,
     split_by_role,
 )
-from .vtk_mobject_adapter import mobject_to_vtk_polydata
+from .vtk_mobject_adapter import mobject_to_vtk_polydata, reusing_shapes
 from .web_viewer import write_viewer
 
 if TYPE_CHECKING:
@@ -291,7 +291,8 @@ class VTKExporter:
         """Write a mobject to a file of its own, unless an equal one exists."""
         key = fingerprint(mobject)
         if key not in self._object_files:
-            polydata = mobject_to_vtk_polydata(mobject)
+            with reusing_shapes(self._shapes):
+                polydata = mobject_to_vtk_polydata(mobject)
             file = None
             if polydata.GetNumberOfPoints() > 0:
                 number = sum(name is not None for name in self._object_files.values())
@@ -367,6 +368,7 @@ class VTKExporter:
         self._states: list[dict[str, Any]] = []
         self._state_index: dict[str, int] = {}
         self._object_files: dict[bytes, str | None] = {}
+        self._shapes: dict[int, Any] = {}
 
     def generate_html_viewer(self, embed: bool | None = None) -> Path:
         """Write a web page that shows the export in a browser.

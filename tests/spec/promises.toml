@@ -235,25 +235,12 @@ known_broken = []
 [REUSE-1]
 title = "Reused work changes nothing"
 promise = "A shape that only moved, turned, changed size or changed color is exported exactly as if it had been worked out from nothing."
-known_broken = [
-    "test_moved_shapes_are_exported_as_if_new[lines]",
-    "test_moved_shapes_are_exported_as_if_new[tubes]",
-    "test_changed_shapes_are_worked_out_again[lines]",
-    "test_changed_shapes_are_worked_out_again[tubes]",
-]
+known_broken = []
 
 [REUSE-2]
 title = "Moving shapes cost little"
 promise = "In an animation, the shape of an object is worked out once, and not again for every frame in which it only moves."
-known_broken = [
-    "test_a_moved_shape_costs_no_new_work[shift]",
-    "test_a_moved_shape_costs_no_new_work[rotate0]",
-    "test_a_moved_shape_costs_no_new_work[rotate1]",
-    "test_a_moved_shape_costs_no_new_work[scale]",
-    "test_a_moved_shape_costs_no_new_work[stretch]",
-    "test_a_moved_shape_costs_no_new_work[recolor]",
-    "test_an_animation_works_each_moving_shape_out_once",
-]
+known_broken = []
 
 [sabotage]
 must_catch = [
@@ -316,4 +303,7 @@ must_catch = [
     "vtk-only still writes a video",
     "vtk-only leaves out pauses",
     "vtk-only jumps to the end",
+    "reused shapes stay where they were",
+    "reused shapes keep their old color",
+    "changed shapes are reused",
 ]
