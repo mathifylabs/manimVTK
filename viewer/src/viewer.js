@@ -145,12 +145,13 @@ function planeOf(p, start, count) {
 
 /**
  * Take the outlines out of an object. Returns the object without them, and what is
- * needed to draw them as ribbons, or null if it has no outlines with a thickness.
+ * needed to draw them as ribbons: one set for the outlines that are painted over the
+ * inside of their shape, and one for those behind it (`under`).
  */
 function splitOutlines(polydata) {
   const widths = polydata.getPointData().getArrayByName('LineWidth');
   const lines = polydata.getLines() ? polydata.getLines().getData() : [];
-  if (!widths || !lines.length) return { rest: polydata, outlines: null };
+  if (!widths || !lines.length) return { rest: polydata, outlines: [] };
   const p = polydata.getPoints().getData();
   const w = widths.getData();
   const colors = polydata.getPointData().getArrayByName('Colors');
@@ -167,8 +168,50 @@ function splitOutlines(polydata) {
   const rest = PolyData.newInstance();
   rest.shallowCopy(polydata);
   rest.setLines(CellArray.newInstance());
-  if (!total) return { rest, outlines: null };
+  if (!total) return { rest, outlines: [] };
 
+  // Manim can paint an outline behind the inside of its shape, as a dark edge around
+  // letters. A file has the parts of a shape in the order in which they are painted, so
+  // such an outline comes right before an inside that starts at the same point.
+  const polys = polydata.getPolys() ? polydata.getPolys().getData() : [];
+  const kind = new Uint8Array(p.length / 3); // 1 for points of lines, 2 for insides.
+  for (let at = 0; at < lines.length; at += lines[at] + 1) {
+    for (let i = 1; i <= lines[at]; i += 1) kind[lines[at + i]] = 1;
+  }
+  for (let at = 0; at < polys.length; at += polys[at] + 1) {
+    for (let i = 1; i <= polys[at]; i += 1) kind[polys[at + i]] = 2;
+  }
+  const insides = new Map();
+  function isBehind(run) {
+    const first = lines[run.from];
+    let next = lines[run.from + run.count - 1] + 1;
+    while (kind[next] === 1) next += 1;
+    if (kind[next] !== 2) return false;
+    if (!insides.has(next)) {
+      const corners = new Set();
+      for (let i = next; kind[i] === 2; i += 1) {
+        corners.add(`${p[3 * i]},${p[3 * i + 1]},${p[3 * i + 2]}`);
+      }
+      insides.set(next, corners);
+    }
+    return insides.get(next).has(`${p[3 * first]},${p[3 * first + 1]},${p[3 * first + 2]}`);
+  }
+  const behind = runs.filter(isBehind);
+  const over = runs.filter((run) => !behind.includes(run));
+  const outlines = [];
+  for (const [some, under] of [[over, false], [behind, true]]) {
+    if (some.length) outlines.push({ ...gatherOutlines(some, lines, p, w, colors), under });
+  }
+  return { rest, outlines };
+}
+
+/** Copy what a ribbon needs to know about some lines of an object. */
+function gatherOutlines(runs, lines, p, w, colors) {
+  let total = 0;
+  for (const run of runs) {
+    run.start = total;
+    total += run.count;
+  }
   const centers = new Float64Array(3 * total);
   const half = new Float32Array(total);
   const normals = new Float32Array(3 * total);
@@ -207,7 +250,7 @@ function splitOutlines(polydata) {
     }
     run.closed = run.count > 3 && gap <= 1e-6 * size;
   }
-  return { rest, outlines: { runs, centers, half, normals, rgba, triangles, total } };
+  return { runs, centers, half, normals, rgba, triangles, total };
 }
 
 /** A ribbon for the outlines of one object, before it is laid out for a camera. */
@@ -449,12 +492,13 @@ export async function open(container, { data, load }) {
     if (!drawn.has(key)) {
       const { rest, outlines } = loaded.get(item.file);
       const renderer = item.space === 'screen' ? screen : world;
-      const made = { actors: [], ribbon: null };
-      made.actors.push(newActor(light ? shade(rest, light.position) : rest, renderer));
-      if (outlines) {
-        made.ribbon = newRibbon(outlines);
-        made.outline = newActor(made.ribbon.polydata, renderer);
-        made.actors.push(made.outline);
+      const made = { actors: [], ribbons: [] };
+      // Each actor with how far in front of the inside of the object it is drawn.
+      made.actors.push([newActor(light ? shade(rest, light.position) : rest, renderer), 0]);
+      for (const some of outlines) {
+        const ribbon = newRibbon(some);
+        made.ribbons.push(ribbon);
+        made.actors.push([newActor(ribbon.polydata, renderer), some.under ? -1 : 2]);
       }
       drawn.set(key, made);
     }
@@ -514,7 +558,7 @@ export async function open(container, { data, load }) {
     shown = index;
     world.setBackground(state.background);
     for (const made of drawn.values()) {
-      for (const actor of made.actors) actor.setVisibility(false);
+      for (const [actor] of made.actors) actor.setVisibility(false);
     }
     labels = [];
     ribbons = [];
@@ -524,13 +568,12 @@ export async function open(container, { data, load }) {
       const copy = copies.get(item.file) || 0;
       copies.set(item.file, copy + 1);
       const made = drawnFor(item, copy, state.light);
-      if (made.ribbon) ribbons.push([made.ribbon, item.space === 'world']);
-      for (const actor of made.actors) {
+      for (const ribbon of made.ribbons) ribbons.push([ribbon, item.space === 'world']);
+      for (const [actor, over] of made.actors) {
         actor.setVisibility(true);
         // Manim draws later objects over earlier ones, and the outline of a shape over
         // its inside. Without this, flat shapes in the same plane would flicker.
         const mapper = actor.getMapper();
-        const over = actor === made.outline ? 2 : 0;
         mapper.setRelativeCoincidentTopologyPolygonOffsetParameters(0, -4 * order - over);
         mapper.setRelativeCoincidentTopologyLineOffsetParameters(0, -4 * order - 2);
         mapper.setRelativeCoincidentTopologyPointOffsetParameters(0, -4 * order - 2);

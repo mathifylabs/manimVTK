@@ -132,6 +132,20 @@ class Outlines(Scene):
         self.play(everything.animate.scale(0.7), run_time=1)
 
 
+class Halo(Scene):
+    """Text with a dark edge painted behind its letters, so it stays readable."""
+
+    group = "Shapes and text"
+
+    def construct(self):
+        self.add(Rectangle(width=9, height=3, color=TEAL, fill_opacity=1))
+        plain = Text("no edge", font_size=60, weight=BOLD).shift(0.7 * UP)
+        edged = Text("dark edge", font_size=60, weight=BOLD).shift(0.7 * DOWN)
+        edged.set_stroke(BLACK, width=8, background=True)
+        self.add(plain, edged)
+        self.play(VGroup(plain, edged).animate.shift(2 * RIGHT), run_time=1)
+
+
 class Layers(Scene):
     """Shapes that overlap. Which one is in front must match Manim."""
 

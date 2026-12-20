@@ -505,6 +505,29 @@ def test_outlines_stay_thick_from_the_side(browsers, export_page, engine):
         assert closer["the line"] == pytest.approx(grown * front["the line"], abs=2)
 
 
+class DarkEdge(Scene):
+    """A shape with an outline that Manim paints behind its inside."""
+
+    def construct(self):
+        self.add(Rectangle(width=8, height=6, color=GREEN, fill_opacity=1))
+        square = Square(2, color=WHITE, fill_opacity=1, stroke_width=0)
+        self.add(square.set_stroke("#000000", width=40, background=True))
+
+
+@pytest.mark.promise("VIEWER-8")
+@every_engine
+def test_an_outline_behind_its_shape_stays_behind_it(browsers, export_page, engine):
+    scene, _, page = export_page(DarkEdge)
+    with browsers.open(engine, page.as_uri()) as opened:
+        picture = opened.picture()
+    inside = painted(picture, WHITE)[:, column(0)].sum()
+    assert inside == pytest.approx(2 * PIXELS, abs=2), "the outline covers the inside"
+    # Half of the outline shows around the square.
+    green = painted(picture, GREEN)[:, column(0)].sum()
+    assert 6 * PIXELS - green - inside == pytest.approx(0.4 * PIXELS, abs=3)
+    compare(last_frame(scene), picture, f"page DarkEdge {engine}", 0.97, 10)
+
+
 # VIEWER-5: every browser, and phones
 
 
