@@ -17,6 +17,7 @@ from argparse import Namespace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
+import click
 import cloup
 
 from manimvtk import __version__
@@ -85,10 +86,40 @@ def _export_vtk_files(
         logger.info(f"VTK web viewer: {exporter.generate_html_viewer()}")
 
 
+def _refuse_vtk_only_with_other_renderers() -> None:
+    if config.renderer != RendererType.CAIRO:
+        raise click.UsageError(
+            "--vtk-only does not draw the scene, so it works with the Cairo renderer "
+            f"only. Leave out --renderer {config.renderer.value}, or leave out --vtk-only."
+        )
+
+
 def _render_scene(
-    scene_class: type[Scene], vtk_export: bool, vtk_time_series: bool
+    scene_class: type[Scene],
+    vtk_export: bool,
+    vtk_time_series: bool,
+    vtk_only: bool = False,
 ) -> Scene:
-    """Render a scene with the Cairo or VTK renderer, and export VTK files if requested."""
+    """Render a scene with the Cairo or VTK renderer, and export VTK files if requested.
+
+    With ``vtk_only``, the scene is not drawn and only the VTK files are written: the
+    end state, or every frame with ``vtk_time_series``.
+    """
+    if vtk_only:
+        from manimvtk.vtk.files_only import FilesOnlyRenderer
+
+        _refuse_vtk_only_with_other_renderers()
+        vtk_export = vtk_export or not vtk_time_series
+        with tempconfig({}):
+            config.dry_run = True
+            scene = scene_class(renderer=FilesOnlyRenderer())
+            exporter = None
+            if vtk_time_series:
+                exporter = _make_vtk_exporter(scene)
+                exporter.record(scene)
+            scene.render()
+            _export_vtk_files(scene, vtk_export, vtk_time_series, exporter)
+        return scene
     if config.renderer == RendererType.VTK:
         from manimvtk.vtk.vtk_renderer import VTKRenderer
 
@@ -163,6 +194,9 @@ def render(**kwargs: Any) -> ClickArgs | dict[str, Any]:
 
     config.digest_args(click_args)
     file = Path(config.input_file)
+    vtk_only = bool(getattr(click_args, "vtk_only", False))
+    if vtk_only:
+        _refuse_vtk_only_with_other_renderers()
 
     if config.renderer == RendererType.VTK:
         try:
@@ -216,7 +250,7 @@ def render(**kwargs: Any) -> ClickArgs | dict[str, Any]:
         for SceneClass in scene_classes_from_file(file):
             try:
                 with tempconfig({}):
-                    _render_scene(SceneClass, vtk_export, vtk_time_series)
+                    _render_scene(SceneClass, vtk_export, vtk_time_series, vtk_only)
             except Exception:
                 error_console.print_exception()
                 sys.exit(1)

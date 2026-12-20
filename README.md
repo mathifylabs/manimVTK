@@ -141,6 +141,7 @@ Load the `.pvd` file in ParaView to scrub through animations using its native ti
 | `--renderer vtk`    | Use VTK renderer                     |
 | `--vtk-export`      | Export final scene to VTK format     |
 | `--vtk-time-series` | Export all frames as VTK time series |
+| `--vtk-only`        | Write the 3D files and the web page without drawing a video |
 | `--vtk-outlines`    | Export outlines as `lines` or `tubes` |
 | `--vtk-viewer`      | Web page: `embedded`, `linked` or `none` |
 

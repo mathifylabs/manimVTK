@@ -50,6 +50,27 @@ manimvtk -pqh scene.py MyScene --vtk-time-series
   Detailed guide on time series export
 </Card>
 
+## Files without the video
+
+By default, ManimVTK draws the whole video first and writes the 3D files afterwards. The files do not need the drawing. `--vtk-only` skips it: the scene still runs from start to end, but nothing is drawn, and no video or picture is written.
+
+```bash
+manimvtk scene.py MyScene --vtk-only                     # the end state
+manimvtk scene.py MyScene --vtk-only --vtk-time-series   # every frame
+```
+
+The 3D files and the web page are exactly the ones you get without the flag. What you save is the time of the drawing, which is most of the time for a 3D scene:
+
+| Scene, at the default quality | Normal | `--vtk-only` |
+| --- | --- | --- |
+| A 3D surface while the camera turns, end state | 63 s | 3 s |
+| The same, every frame | 71 s | 13 s |
+| Text and shapes, end state | 5 s | 2 s |
+
+These times are from one laptop and will differ on yours.
+
+`--vtk-only` works with the Cairo renderer, which is the default. It does not help when the export itself is the slow part, as with hundreds of objects that all move in a time series.
+
 ## Web page
 
 Every export comes with `<Scene>_viewer.html`. It shows the scene from Manim's camera, with pinned titles in place and labels facing the viewer. You can turn and zoom the scene, and play, pause and scrub animations. Playing always follows the camera of the animation. **Reset view** brings its view back after you have turned the scene.

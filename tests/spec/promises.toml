@@ -217,6 +217,21 @@ promise = "Curved surfaces are shaded smoothly, and real edges, as on a cube, st
 known_broken = []
 
 # Corruptions that the checks must notice. This list may only get longer.
+[ONLY-1]
+title = "Same files without the video"
+promise = "With --vtk-only, the 3D files and the web page are exactly the files of an export without it."
+known_broken = []
+
+[ONLY-2]
+title = "Nothing drawn, nothing else written"
+promise = "With --vtk-only, the scene is never drawn, and no video or picture is written."
+known_broken = []
+
+[ONLY-3]
+title = "One flag is enough"
+promise = "Alone, --vtk-only exports the end state. With --vtk-time-series it exports every frame. It refuses the renderers that it cannot work with."
+known_broken = []
+
 [sabotage]
 must_catch = [
     "all points at the origin",
@@ -274,4 +289,8 @@ must_catch = [
     "page: light on the opposite side",
     "page: animation backwards",
     "page: plays at half speed",
+    "vtk-only still draws",
+    "vtk-only still writes a video",
+    "vtk-only leaves out pauses",
+    "vtk-only jumps to the end",
 ]

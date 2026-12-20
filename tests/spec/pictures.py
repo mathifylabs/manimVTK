@@ -217,6 +217,27 @@ def animate_like_a_user(
     return video, folder / f"{name}.pvd"
 
 
+def run_the_command(scene_class, media_dir, time_series=False, **options):
+    """Render a scene as the command line does, with a video, and export it.
+
+    ``time_series`` chooses between ``--vtk-export`` and ``--vtk-time-series``. Other
+    options go to the command, such as ``vtk_only=True``. Returns the scene.
+    """
+    settings = {
+        "media_dir": str(media_dir),
+        "frame_rate": FRAME_RATE,
+        "write_to_movie": True,
+        "dry_run": False,
+        "disable_caching": True,
+        "pixel_width": WIDTH,
+        "pixel_height": HEIGHT,
+    }
+    with tempconfig(settings):
+        return commands._render_scene(
+            scene_class, not time_series, time_series, **options
+        )
+
+
 def last_frame(scene) -> np.ndarray:
     """The last frame of a rendered scene, as Manim draws it."""
     camera = scene.renderer.camera

@@ -228,6 +228,13 @@ render_options = option_group(
         help="Export VTK time series (.pvd) with every frame of the video. Works with the Cairo and VTK renderers.",
     ),
     option(
+        "--vtk-only",
+        "vtk_only",
+        is_flag=True,
+        default=None,
+        help="Write the VTK files and the web page without drawing the scene: no video and no picture, which is much faster for 3D scenes. Exports the end state, or every frame with --vtk-time-series. Works with the Cairo renderer.",
+    ),
+    option(
         "--vtk-viewer",
         "vtk_viewer",
         type=Choice(["embedded", "linked", "none"], case_sensitive=False),

@@ -373,4 +373,46 @@ PAGE = {
     "page: plays at half speed": _edit_page(_half_speed),
 }
 
-NAMES = [*EXPORT, *DATA, *SCENE, *ANIMATION, *PAGE]
+
+def _still_draws(monkeypatch):
+    from manimvtk.renderer.cairo_renderer import CairoRenderer
+    from manimvtk.vtk.files_only import FilesOnlyRenderer
+
+    monkeypatch.setattr(FilesOnlyRenderer, "update_frame", CairoRenderer.update_frame)
+
+
+def _still_writes_a_video(monkeypatch):
+    from manimvtk._config.utils import ManimConfig
+
+    monkeypatch.setattr(ManimConfig, "dry_run", False)
+
+
+def _skips_pauses(monkeypatch):
+    from manimvtk.vtk.files_only import FilesOnlyRenderer
+
+    monkeypatch.setattr(
+        FilesOnlyRenderer, "freeze_current_frame", lambda self, duration: None
+    )
+
+
+def _skips_animations(monkeypatch):
+    from manimvtk.vtk.files_only import FilesOnlyRenderer
+
+    start = FilesOnlyRenderer.__init__
+
+    def skipping(self, *args, **kwargs):
+        start(self, *args, **{**kwargs, "skip_animations": True})
+
+    monkeypatch.setattr(FilesOnlyRenderer, "__init__", skipping)
+
+
+# These act on the command while it runs with --vtk-only.
+COMMAND = {
+    "vtk-only still draws": _still_draws,
+    "vtk-only still writes a video": _still_writes_a_video,
+    "vtk-only leaves out pauses": _skips_pauses,
+    "vtk-only jumps to the end": _skips_animations,
+}
+
+
+NAMES = [*EXPORT, *DATA, *SCENE, *ANIMATION, *PAGE, *COMMAND]
