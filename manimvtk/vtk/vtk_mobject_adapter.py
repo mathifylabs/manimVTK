@@ -459,12 +459,42 @@ def vmobject_to_vtk_polydata(mobj: VMobject, outlines: str | None = None) -> Any
     return mobject_to_vtk_polydata(mobj, outlines)
 
 
+_seen_height: float | None = None
+
+
+@contextmanager
+def seen_by(camera: Any) -> Iterator[None]:
+    """Convert point clouds for the picture that a camera takes.
+
+    Manim paints each point of a point cloud as a number of pixels. How large that is in
+    the scene depends on how much of the scene the camera shows.
+
+    Parameters
+    ----------
+    camera : Camera, optional
+        The camera of the scene. If None, uses Manim's default view.
+    """
+    global _seen_height
+    before = _seen_height
+    _seen_height = float(camera.frame_height) if camera is not None else None
+    try:
+        yield
+    finally:
+        _seen_height = before
+
+
+def point_size_in_scene_units(stroke_width: float) -> float:
+    """Return the side of the square that Manim paints for a point of a point cloud."""
+    height = config.frame_height if _seen_height is None else _seen_height
+    # Manim paints every point as a square of whole pixels of the video.
+    return float(int(stroke_width) * height / config.pixel_height)
+
+
 def _point_cloud_to_vtk_polydata(mobj: PMobject) -> Any:
     """Convert the dots of a point cloud, without its submobjects."""
     vtk = _get_vtk()
 
-    # Manim paints every point as a square of whole pixels of the video.
-    size = int(mobj.stroke_width) * config.frame_height / config.pixel_height
+    size = point_size_in_scene_units(mobj.stroke_width)
     polydata = _make_polydata(
         mobj.points, np.rint(255 * mobj.rgbas), point_size=float(size)
     )

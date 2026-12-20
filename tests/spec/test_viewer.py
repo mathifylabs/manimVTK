@@ -24,6 +24,7 @@ from manimvtk import (
     YELLOW,
     Circle,
     Line,
+    MovingCameraScene,
     ParametricFunction,
     PMobject,
     Rectangle,
@@ -562,14 +563,35 @@ class CloudInSpace(ThreeDScene):
         self.add(cloud([[0, 0, z] for z in np.linspace(0, 3, 12)], "#FFFF00", 6))
 
 
+class CloudCloseUp(MovingCameraScene):
+    """A point cloud seen through a frame that is half as large."""
+
+    def construct(self):
+        self.camera.frame.scale(0.5)
+        self.add(cloud([ORIGIN, RIGHT + UP, 2 * LEFT + DOWN], RED, 12))
+        self.add(
+            Square(1, color=GREEN, fill_opacity=1, stroke_width=0).shift(2 * RIGHT)
+        )
+
+
+CLOUDS = {scene.__name__: scene for scene in (Cloud, CloudInSpace, CloudCloseUp)}
+
+
 @pytest.mark.promise("VIEWER-9")
 @every_engine
-@pytest.mark.parametrize("name", ["Cloud", "CloudInSpace"])
+@pytest.mark.parametrize("name", CLOUDS)
 def test_points_are_as_large_as_manim_draws_them(browsers, export_page, name, engine):
-    scene, _, page = export_page({"Cloud": Cloud, "CloudInSpace": CloudInSpace}[name])
+    scene, _, page = export_page(CLOUDS[name])
     with browsers.open(engine, page.as_uri()) as opened:
         assert_shows_a_scene(opened)
         compare(last_frame(scene), opened.picture(), f"page {name} {engine}", 0.7, 12)
+        if name == "CloudCloseUp":
+            # The point in the middle is as large as without the close-up.
+            manim = painted(last_frame(scene), RED)[:, column(0)].sum()
+            assert manim == 12
+            assert painted(opened.picture(), RED)[:, column(0)].sum() == pytest.approx(
+                manim, abs=1.5
+            )
 
 
 @pytest.mark.promise("VIEWER-9")

@@ -254,6 +254,10 @@ def add_solid(sheet, source, color):
         sheet.face(corners, [color] * 3)
 
 
+# How much of the scene the camera shows from top to bottom, in scene units.
+seen_height = config.frame_height
+
+
 def reference_polydata(mobject):
     sheet = Sheet()
 
@@ -263,7 +267,7 @@ def reference_polydata(mobject):
             return
         if isinstance(part, PMobject):
             # A square of whole pixels of the video, measured in scene units.
-            size = int(part.stroke_width) * config.frame_height / config.pixel_height
+            size = int(part.stroke_width) * seen_height / config.pixel_height
             for dot, color in zip(part.points, part.rgbas):
                 sheet._add(sheet.dots, [dot], [color], size=size)
         elif isinstance(part, VMobject) and len(part.points) >= 4:
@@ -321,7 +325,9 @@ def export_scene(scene, folder):
     """Write a whole scene from scratch."""
     shutil.rmtree(folder / "parts", ignore_errors=True)
     (folder / "parts").mkdir(parents=True)
+    global seen_height
     camera = scene.renderer.camera
+    seen_height = camera.frame_height
     pinned = getattr(camera, "fixed_in_frame_mobjects", set())
     facing = getattr(camera, "fixed_orientation_mobjects", {})
 
