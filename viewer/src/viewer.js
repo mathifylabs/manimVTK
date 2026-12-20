@@ -16,6 +16,8 @@ import Actor from '@kitware/vtk.js/Rendering/Core/Actor';
 import XMLPolyDataReader from '@kitware/vtk.js/IO/XML/XMLPolyDataReader';
 import PolyData from '@kitware/vtk.js/Common/DataModel/PolyData';
 import DataArray from '@kitware/vtk.js/Common/Core/DataArray';
+import CellArray from '@kitware/vtk.js/Common/Core/CellArray';
+import Points from '@kitware/vtk.js/Common/Core/Points';
 
 const SUPPORTED_VERSION = 1;
 
@@ -96,6 +98,280 @@ function shade(polydata, light) {
   return copy;
 }
 
+// Outlines
+//
+// A file gives an outline as a line through points, and says how thick it is in the
+// LineWidth array, in scene units. Browsers only draw lines one pixel wide. So the viewer
+// draws each outline as a ribbon: a band of triangles along the line.
+//
+// Manim paints an outline on the picture, so it is equally thick from every side. The
+// ribbon is therefore laid out again whenever the camera moves, so that it always shows
+// its full thickness. Its points stay in the plane of the shape, because shapes in the
+// same plane are drawn in the order of the scene, and that only works for points that
+// are exactly in that plane.
+
+// A corner sticks out to a point, as in Manim, unless that point would be more than this
+// many half thicknesses away. Then the corner is cut off.
+const MITER_LIMIT = 10;
+
+/** The plane that a line lies in, as a unit vector across it. Zero if it has none. */
+function planeOf(p, start, count) {
+  const at = (i, k) => p[3 * (start + i) + k];
+  let far = 0;
+  let size = 0;
+  for (let i = 1; i < count; i += 1) {
+    const d = Math.hypot(at(i, 0) - at(0, 0), at(i, 1) - at(0, 1), at(i, 2) - at(0, 2));
+    if (d > size) [far, size] = [i, d];
+  }
+  if (size === 0) return [0, 0, 0];
+  const along = [0, 1, 2].map((k) => (at(far, k) - at(0, k)) / size);
+  let normal = [0, 0, 0];
+  let width = 0;
+  for (let i = 1; i < count; i += 1) {
+    const across = cross(along, [0, 1, 2].map((k) => at(i, k) - at(0, k)));
+    const d = Math.hypot(...across);
+    if (d > width) [normal, width] = [across.map((x) => x / d), d];
+  }
+  if (width < 1e-5 * size) {
+    // A straight line is in many planes. Take the level one, where flat scenes are.
+    return Math.abs(along[2]) < 1e-4 ? [0, 0, 1] : [0, 0, 0];
+  }
+  for (let i = 1; i < count; i += 1) {
+    const off = [0, 1, 2].reduce((sum, k) => sum + (at(i, k) - at(0, k)) * normal[k], 0);
+    if (Math.abs(off) > 1e-4 * size) return [0, 0, 0]; // A curve through space.
+  }
+  return normal;
+}
+
+/**
+ * Take the outlines out of an object. Returns the object without them, and what is
+ * needed to draw them as ribbons: one set for the outlines that are painted over the
+ * inside of their shape, and one for those behind it (`under`).
+ */
+function splitOutlines(polydata) {
+  const widths = polydata.getPointData().getArrayByName('LineWidth');
+  const lines = polydata.getLines() ? polydata.getLines().getData() : [];
+  if (!widths || !lines.length) return { rest: polydata, outlines: [] };
+  const p = polydata.getPoints().getData();
+  const w = widths.getData();
+  const colors = polydata.getPointData().getArrayByName('Colors');
+
+  const runs = [];
+  let total = 0;
+  for (let at = 0; at < lines.length; at += lines[at] + 1) {
+    const count = lines[at];
+    if (count >= 2 && w[lines[at + 1]] > 0) {
+      runs.push({ from: at + 1, start: total, count });
+      total += count;
+    }
+  }
+  const rest = PolyData.newInstance();
+  rest.shallowCopy(polydata);
+  rest.setLines(CellArray.newInstance());
+  if (!total) return { rest, outlines: [] };
+
+  // Manim can paint an outline behind the inside of its shape, as a dark edge around
+  // letters. A file has the parts of a shape in the order in which they are painted, so
+  // such an outline comes right before an inside that starts at the same point.
+  const polys = polydata.getPolys() ? polydata.getPolys().getData() : [];
+  const kind = new Uint8Array(p.length / 3); // 1 for points of lines, 2 for insides.
+  for (let at = 0; at < lines.length; at += lines[at] + 1) {
+    for (let i = 1; i <= lines[at]; i += 1) kind[lines[at + i]] = 1;
+  }
+  for (let at = 0; at < polys.length; at += polys[at] + 1) {
+    for (let i = 1; i <= polys[at]; i += 1) kind[polys[at + i]] = 2;
+  }
+  const insides = new Map();
+  function isBehind(run) {
+    const first = lines[run.from];
+    let next = lines[run.from + run.count - 1] + 1;
+    while (kind[next] === 1) next += 1;
+    if (kind[next] !== 2) return false;
+    if (!insides.has(next)) {
+      const corners = new Set();
+      for (let i = next; kind[i] === 2; i += 1) {
+        corners.add(`${p[3 * i]},${p[3 * i + 1]},${p[3 * i + 2]}`);
+      }
+      insides.set(next, corners);
+    }
+    return insides.get(next).has(`${p[3 * first]},${p[3 * first + 1]},${p[3 * first + 2]}`);
+  }
+  const behind = runs.filter(isBehind);
+  const over = runs.filter((run) => !behind.includes(run));
+  const outlines = [];
+  for (const [some, under] of [[over, false], [behind, true]]) {
+    if (some.length) outlines.push({ ...gatherOutlines(some, lines, p, w, colors), under });
+  }
+  return { rest, outlines };
+}
+
+/** Copy what a ribbon needs to know about some lines of an object. */
+function gatherOutlines(runs, lines, p, w, colors) {
+  let total = 0;
+  for (const run of runs) {
+    run.start = total;
+    total += run.count;
+  }
+  const centers = new Float64Array(3 * total);
+  const half = new Float32Array(total);
+  const normals = new Float32Array(3 * total);
+  const rgba = new Uint8Array(8 * total).fill(255);
+  const triangles = [];
+  for (const run of runs) {
+    for (let i = 0; i < run.count; i += 1) {
+      const from = lines[run.from + i];
+      const to = run.start + i;
+      for (let k = 0; k < 3; k += 1) centers[3 * to + k] = p[3 * from + k];
+      half[to] = w[from] / 2;
+      if (colors) {
+        const c = colors.getData();
+        const n = colors.getNumberOfComponents();
+        for (let k = 0; k < n; k += 1) {
+          rgba[8 * to + k] = c[n * from + k];
+          rgba[8 * to + 4 + k] = c[n * from + k];
+        }
+      }
+      if (i > 0) {
+        const a = 2 * (to - 1);
+        triangles.push(3, a, a + 1, a + 3, 3, a, a + 3, a + 2);
+      }
+    }
+    const [first, last] = [run.start, run.start + run.count - 1];
+    const gap = Math.hypot(
+      ...[0, 1, 2].map((k) => centers[3 * first + k] - centers[3 * last + k])
+    );
+    const normal = planeOf(centers, run.start, run.count);
+    for (let i = first; i <= last; i += 1) normals.set(normal, 3 * i);
+    let size = 0;
+    for (let i = first; i <= last; i += 1) {
+      for (let k = 0; k < 3; k += 1) {
+        size = Math.max(size, Math.abs(centers[3 * i + k] - centers[3 * first + k]));
+      }
+    }
+    run.closed = run.count > 3 && gap <= 1e-6 * size;
+  }
+  return { runs, centers, half, normals, rgba, triangles, total };
+}
+
+/** A ribbon for the outlines of one object, before it is laid out for a camera. */
+function newRibbon(outlines) {
+  const polydata = PolyData.newInstance();
+  const points = Points.newInstance();
+  const positions = new Float32Array(6 * outlines.total);
+  points.setData(positions, 3);
+  polydata.setPoints(points);
+  const polys = CellArray.newInstance();
+  polys.setData(Uint32Array.from(outlines.triangles));
+  polydata.setPolys(polys);
+  polydata.getPointData().setScalars(
+    DataArray.newInstance({ name: 'Colors', values: outlines.rgba, numberOfComponents: 4 })
+  );
+  return { outlines, polydata, positions, laidOutFor: '' };
+}
+
+/**
+ * Lay a ribbon out for a camera.
+ *
+ * `view` has the direction in which the camera looks (`direction`), and for a camera with
+ * perspective where it is (`position`). `thicker(away)` says how much thicker an outline
+ * has to be at a distance to look as thick as Manim paints it, and `pixel(away)` how
+ * large a pixel is there: no outline is drawn thinner than that.
+ */
+function layOutRibbon(ribbon, view) {
+  if (ribbon.laidOutFor === view.key) return;
+  ribbon.laidOutFor = view.key;
+  const { runs, centers: c, half, normals } = ribbon.outlines;
+  const out = ribbon.positions;
+  const v = view.direction;
+  const eye = view.position;
+  const side = [0, 0, 0];
+  // The direction across a stretch of the line, as the camera sees it.
+  function across(from, to, into) {
+    const [x, y, z] = [c[3 * to] - c[3 * from], c[3 * to + 1] - c[3 * from + 1], c[3 * to + 2] - c[3 * from + 2]];
+    into[0] = y * v[2] - z * v[1];
+    into[1] = z * v[0] - x * v[2];
+    into[2] = x * v[1] - y * v[0];
+    const length = Math.hypot(into[0], into[1], into[2]);
+    if (length <= 1e-9 * Math.hypot(x, y, z) || length === 0) return false;
+    into[0] /= length;
+    into[1] /= length;
+    into[2] /= length;
+    return true;
+  }
+  const before = [0, 0, 0];
+  const after = [0, 0, 0];
+  for (const run of runs) {
+    const last = run.start + run.count - 1;
+    for (let i = run.start; i <= last; i += 1) {
+      let previous = i - 1;
+      let next = i + 1;
+      if (i === run.start) previous = run.closed ? last - 1 : -1;
+      if (i === last) next = run.closed ? run.start + 1 : -1;
+      const hasBefore = previous >= 0 && across(previous, i, before);
+      const hasAfter = next >= 0 && across(i, next, after);
+      let reach = 1;
+      if (hasBefore && hasAfter) {
+        side[0] = before[0] + after[0];
+        side[1] = before[1] + after[1];
+        side[2] = before[2] + after[2];
+        const length = Math.hypot(side[0], side[1], side[2]);
+        if (length < 1e-6) {
+          side.splice(0, 3, ...after); // The line turns back on itself.
+        } else {
+          side[0] /= length;
+          side[1] /= length;
+          side[2] /= length;
+          // A corner reaches further out than the line is thick.
+          const cosine = side[0] * after[0] + side[1] * after[1] + side[2] * after[2];
+          if (cosine * MITER_LIMIT >= 1) reach = 1 / cosine;
+        }
+      } else if (hasBefore) {
+        side.splice(0, 3, ...before);
+      } else if (hasAfter) {
+        side.splice(0, 3, ...after);
+      } else {
+        side.splice(0, 3, 0, 0, 0); // Seen exactly from its end.
+      }
+      let away = 0;
+      if (eye) {
+        away =
+          (c[3 * i] - eye[0]) * v[0] + (c[3 * i + 1] - eye[1]) * v[1] + (c[3 * i + 2] - eye[2]) * v[2];
+      }
+      const width = reach * Math.max(half[i] * view.thicker(away), view.pixel(away) / 2);
+      const [nx, ny, nz] = [normals[3 * i], normals[3 * i + 1], normals[3 * i + 2]];
+      const flat = nx !== 0 || ny !== 0 || nz !== 0;
+      for (let edge = 0; edge < 2; edge += 1) {
+        const sign = edge === 0 ? width : -width;
+        let [x, y, z] = [sign * side[0], sign * side[1], sign * side[2]];
+        if (flat) {
+          // Slide the point along the line of sight into the plane of the shape. It
+          // still covers the same spot of the picture.
+          let ray = v;
+          if (eye) {
+            ray = [c[3 * i] + x - eye[0], c[3 * i + 1] + y - eye[1], c[3 * i + 2] + z - eye[2]];
+          }
+          const slope = ray[0] * nx + ray[1] * ny + ray[2] * nz;
+          if (slope !== 0) {
+            let t = -(x * nx + y * ny + z * nz) / slope;
+            // Seen from the side, the plane is too far away along the line of sight.
+            const most = (4 * width) / Math.hypot(ray[0], ray[1], ray[2]);
+            t = Math.min(Math.max(t, -most), most);
+            x += t * ray[0];
+            y += t * ray[1];
+            z += t * ray[2];
+          }
+        }
+        const to = 6 * i + 3 * edge;
+        out[to] = c[3 * i] + x;
+        out[to + 1] = c[3 * i + 1] + y;
+        out[to + 2] = c[3 * i + 2] + z;
+      }
+    }
+  }
+  ribbon.polydata.getPoints().modified();
+  ribbon.polydata.modified();
+}
+
 export async function open(container, { data, load }) {
   const animation = asAnimation(data);
 
@@ -136,7 +412,7 @@ export async function open(container, { data, load }) {
       try {
         const reader = XMLPolyDataReader.newInstance();
         reader.parseAsArrayBuffer(bytes);
-        loaded.set(file, reader.getOutputData(0));
+        loaded.set(file, splitOutlines(reader.getOutputData(0)));
       } catch (error) {
         throw new ViewerError(`${file} is not a valid VTK file.`);
       }
@@ -197,48 +473,115 @@ export async function open(container, { data, load }) {
 
   // Actors are made once and then only shown or hidden. Making them again for every
   // frame is far too slow to play an animation.
-  const actors = new Map();
-  function actorFor(item, copy, light) {
+  const drawn = new Map();
+  function newActor(polydata, renderer) {
+    const mapper = Mapper.newInstance();
+    mapper.setInputData(polydata);
+    mapper.setResolveCoincidentTopologyToPolygonOffset();
+    const actor = Actor.newInstance();
+    actor.setMapper(mapper);
+    // Shading is already in the colors, by Manim's rule. vtk.js adds none of its own.
+    actor.getProperty().setLighting(false);
+    renderer.addActor(actor);
+    return actor;
+  }
+  /** What draws one object: its faces and points, and a ribbon for its outlines. */
+  function drawnFor(item, copy, light) {
     const lit = light ? light.position.join(',') : '';
     const key = `${item.space === 'screen'}|${copy}|${lit}|${item.file}`;
-    if (!actors.has(key)) {
-      const mapper = Mapper.newInstance();
-      const polydata = loaded.get(item.file);
-      mapper.setInputData(light ? shade(polydata, light.position) : polydata);
-      mapper.setResolveCoincidentTopologyToPolygonOffset();
-      const actor = Actor.newInstance();
-      actor.setMapper(mapper);
-      // Shading is already in the colors, by Manim's rule. vtk.js adds none of its own.
-      actor.getProperty().setLighting(false);
-      (item.space === 'screen' ? screen : world).addActor(actor);
-      actors.set(key, actor);
+    if (!drawn.has(key)) {
+      const { rest, outlines } = loaded.get(item.file);
+      const renderer = item.space === 'screen' ? screen : world;
+      const made = { actors: [], ribbons: [] };
+      // Each actor with how far in front of the inside of the object it is drawn.
+      made.actors.push([newActor(light ? shade(rest, light.position) : rest, renderer), 0]);
+      for (const some of outlines) {
+        const ribbon = newRibbon(some);
+        made.ribbons.push(ribbon);
+        made.actors.push([newActor(ribbon.polydata, renderer), some.under ? -1 : 2]);
+      }
+      drawn.set(key, made);
     }
-    return actors.get(key);
+    return drawn.get(key);
+  }
+
+  // The ribbons in the picture, and whether each one turns with the scene.
+  let ribbons = [];
+  function layOutRibbons() {
+    if (shown < 0) return;
+    const state = animation.states[animation.frames[shown].state];
+    const high = Math.max(container.clientHeight, 1);
+    // Pinned objects and labels are always seen from the front, at the size of the frame.
+    const still = {
+      key: `still|${state.frame[1]}|${high}`,
+      direction: [0, 0, -1],
+      position: null,
+      thicker: () => 1,
+      pixel: () => state.frame[1] / high,
+    };
+    const direction = camera.getDirectionOfProjection();
+    let turning;
+    if (camera.getParallelProjection()) {
+      const pixel = (2 * camera.getParallelScale()) / high;
+      turning = {
+        key: `parallel|${direction}|${pixel}`,
+        direction,
+        position: null,
+        thicker: () => 1,
+        pixel: () => pixel,
+      };
+    } else {
+      // Manim paints an outline equally thick wherever it is. With the camera of the
+      // scene that is kept. Zooming in by hand still makes outlines thicker.
+      const k = state.camera;
+      const tangent = Math.tan((camera.getViewAngle() * Math.PI) / 360);
+      let zoom = 1;
+      if (k.projection !== 'parallel') {
+        const distance = Math.hypot(...[0, 1, 2].map((i) => k.position[i] - k.focalPoint[i]));
+        zoom = state.frame[1] / (2 * distance * Math.tan((k.viewAngle * Math.PI) / 360));
+      }
+      const distance = camera.getDistance();
+      const position = camera.getPosition();
+      turning = {
+        key: `perspective|${direction}|${position}|${distance}|${tangent}|${zoom}|${high}`,
+        direction,
+        position,
+        thicker: (away) => away / distance / zoom,
+        pixel: (away) => (2 * Math.abs(away) * tangent) / high,
+      };
+    }
+    for (const [ribbon, turns] of ribbons) layOutRibbon(ribbon, turns ? turning : still);
   }
 
   function showFrame(index) {
     const state = animation.states[animation.frames[index].state];
     shown = index;
     world.setBackground(state.background);
-    for (const actor of actors.values()) actor.setVisibility(false);
+    for (const made of drawn.values()) {
+      for (const [actor] of made.actors) actor.setVisibility(false);
+    }
     labels = [];
+    ribbons = [];
     const copies = new Map();
     state.objects.forEach((item, order) => {
       // The same file can be in a frame more than once.
       const copy = copies.get(item.file) || 0;
       copies.set(item.file, copy + 1);
-      const actor = actorFor(item, copy, state.light);
-      actor.setVisibility(true);
-      // Manim draws later objects over earlier ones. Without this, flat shapes in the
-      // same plane would flicker.
-      const mapper = actor.getMapper();
-      mapper.setRelativeCoincidentTopologyPolygonOffsetParameters(0, -4 * order);
-      mapper.setRelativeCoincidentTopologyLineOffsetParameters(0, -4 * order - 2);
-      mapper.setRelativeCoincidentTopologyPointOffsetParameters(0, -4 * order - 2);
-      if (item.space === 'billboard') {
-        labels.push([actor, item.center]);
-      } else {
-        actor.setUserMatrix([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+      const made = drawnFor(item, copy, state.light);
+      for (const ribbon of made.ribbons) ribbons.push([ribbon, item.space === 'world']);
+      for (const [actor, over] of made.actors) {
+        actor.setVisibility(true);
+        // Manim draws later objects over earlier ones, and the outline of a shape over
+        // its inside. Without this, flat shapes in the same plane would flicker.
+        const mapper = actor.getMapper();
+        mapper.setRelativeCoincidentTopologyPolygonOffsetParameters(0, -4 * order - over);
+        mapper.setRelativeCoincidentTopologyLineOffsetParameters(0, -4 * order - 2);
+        mapper.setRelativeCoincidentTopologyPointOffsetParameters(0, -4 * order - 2);
+        if (item.space === 'billboard') {
+          labels.push([actor, item.center]);
+        } else {
+          actor.setUserMatrix([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+        }
       }
     });
     if (following) applyCamera(state);
@@ -250,6 +593,7 @@ export async function open(container, { data, load }) {
     flat.setViewUp(0, 1, 0);
     flat.setParallelScale(state.frame[1] / 2);
     faceLabels();
+    layOutRibbons();
     world.resetCameraClippingRange();
     screen.resetCameraClippingRange();
     renderWindow.render();
@@ -257,6 +601,7 @@ export async function open(container, { data, load }) {
 
   camera.onModified(() => {
     faceLabels();
+    layOutRibbons();
   });
   // Once someone turns or zooms the scene, their view wins over the camera of the
   // animation, whether they use a mouse, a pen or their fingers.
@@ -282,6 +627,7 @@ export async function open(container, { data, load }) {
       follow(false);
       applyCamera({ camera: description });
       faceLabels();
+      layOutRibbons();
       world.resetCameraClippingRange();
       renderWindow.render();
     },
@@ -297,6 +643,7 @@ export async function open(container, { data, load }) {
     },
     resize() {
       window3d.resize();
+      layOutRibbons();
       renderWindow.render();
     },
     aspectRatio: first.frame[0] / first.frame[1],

@@ -126,3 +126,6 @@ third_party/*
 # Output of scripts/referee.sh
 /referee-out/
 /spec-pictures/
+
+# Made by scripts/gallery.py
+/gallery-out/

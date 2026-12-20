@@ -7,6 +7,7 @@ working when the exporter is rewritten.
 
 from __future__ import annotations
 
+import base64
 import json
 import re
 import shutil
@@ -355,8 +356,50 @@ def _half_speed(data, states):
         data["frameRate"] /= 2
 
 
+def _outlines_times(factor):
+    """Change how thick the files that are packed into a web page say outlines are."""
+
+    def corrupt(page):
+        text = page.read_text(encoding="utf-8")
+        match = re.search(
+            r'(<script id="manimvtk-data" type="application/json">)(.*?)(</script>)',
+            text,
+            re.DOTALL,
+        )
+        if match is None:
+            return
+        packed = json.loads(match[2])
+        for name, content in packed["files"].items():
+            reader = vtk.vtkXMLPolyDataReader()
+            reader.ReadFromInputStringOn()
+            reader.SetInputString(base64.b64decode(content))
+            reader.Update()
+            data = reader.GetOutput()
+            widths = data.GetPointData().GetArray("LineWidth")
+            if widths is None:
+                continue
+            for i in range(widths.GetNumberOfTuples()):
+                widths.SetValue(i, widths.GetValue(i) * factor)
+            writer = vtk.vtkXMLPolyDataWriter()
+            writer.WriteToOutputStringOn()
+            writer.SetDataModeToAscii()
+            writer.SetInputData(data)
+            writer.Write()
+            packed["files"][name] = base64.b64encode(
+                writer.GetOutputString().encode()
+            ).decode()
+        new = json.dumps(packed).replace("<", "\\u003c")
+        page.write_text(
+            text[: match.start(2)] + new + text[match.end(2) :], encoding="utf-8"
+        )
+
+    return corrupt
+
+
 # These act on the finished web page.
 PAGE = {
+    "page: outlines four times thinner": _outlines_times(0.25),
+    "page: outlines twice as thick": _outlines_times(2),
     "page: camera looks straight down": _each_state(_look_down),
     "page: zoom lost": _each_state(_lose_zoom),
     "page: pins and labels not marked": _each_state(_all_in_world),

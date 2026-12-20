@@ -186,6 +186,11 @@ title = "Promises only what works"
 promise = "The README and the docs describe only what exists, and the page in the package is built from its current source."
 known_broken = []
 
+[VIEWER-8]
+title = "Outlines as thick as in the video"
+promise = "On the page, every outline is as thick as in Manim's video: seen from the front or from the side, pinned to the screen or facing the viewer, and after the scene is turned. Zooming in makes it thicker. An outline that Manim paints behind its shape stays behind it."
+known_broken = []
+
 [SHADE-1]
 title = "Knows how surfaces face"
 promise = "An export says which way every 3D surface faces at every point, also after moving, turning and stretching."
@@ -299,6 +304,8 @@ must_catch = [
     "page: light on the opposite side",
     "page: animation backwards",
     "page: plays at half speed",
+    "page: outlines four times thinner",
+    "page: outlines twice as thick",
     "vtk-only still draws",
     "vtk-only still writes a video",
     "vtk-only leaves out pauses",
