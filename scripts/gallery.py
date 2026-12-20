@@ -1,0 +1,329 @@
+"""Export every example scene and build a page that shows them all.
+
+    python scripts/gallery.py                  # everything, into gallery-out/
+    python scripts/gallery.py --only Swarm Hill
+    python scripts/gallery.py --before old/gallery.json   # also show earlier numbers
+
+For each scene of ``example_scenes/gallery.py`` this makes Manim's video at low quality,
+to see what the scene should look like, and exports every frame at the default quality
+with ``--vtk-only --vtk-time-series``, which is what a user gets. The page lists how long
+each export took and how large it is. ``gallery.json`` holds the same numbers.
+
+With ``scripts/referee.sh python scripts/gallery.py --out /out/gallery`` it runs in the
+referee image, which has LaTeX, and the page lands in ``referee-out/gallery``.
+"""
+
+from __future__ import annotations
+
+import argparse
+import ast
+import html
+import json
+import re
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SCENES = ROOT / "example_scenes" / "gallery.py"
+TOO_BIG_MB = 25
+"""A page above this size is slow to open and awkward to send."""
+
+
+def listed_scenes() -> list[dict]:
+    """The scenes of the gallery in the order of the file, with group and purpose."""
+    found = []
+    for node in ast.parse(SCENES.read_text(encoding="utf-8")).body:
+        if not isinstance(node, ast.ClassDef):
+            continue
+        group = next(
+            (
+                item.value.value
+                for item in node.body
+                if isinstance(item, ast.Assign)
+                and getattr(item.targets[0], "id", "") == "group"
+            ),
+            None,
+        )
+        if group:
+            purpose = " ".join((ast.get_docstring(node) or "").split())
+            found.append({"name": node.name, "group": group, "purpose": purpose})
+    return found
+
+
+def render(name: str, media: Path, *flags: str) -> tuple[float, int, str]:
+    """Run ``manimvtk render`` on a scene. Returns seconds, exit code and output."""
+    shutil.rmtree(media, ignore_errors=True)
+    command = [sys.executable, "-m", "manimvtk", "render", str(SCENES), name]
+    command += ["--media_dir", str(media), "--disable_caching", *flags]
+    start = time.perf_counter()
+    done = subprocess.run(command, capture_output=True, text=True, check=False)
+    return time.perf_counter() - start, done.returncode, done.stdout + done.stderr
+
+
+def megabytes(paths) -> float:
+    return round(sum(p.stat().st_size for p in paths if p.is_file()) / 1e6, 2)
+
+
+def notes_in(output: str) -> list[str]:
+    """Warnings of the export, each once, without the layout of the log."""
+    text = re.sub(r"\S+\.py:\d+|\[\d\d/\d\d/\d\d \d\d:\d\d:\d\d\]", " ", output)
+    text = re.sub(r"\s+", " ", text)
+    found = re.findall(r"WARNING\s+(.*?)(?=\s(?:INFO|WARNING|ERROR|DEBUG)\s|$)", text)
+    return sorted({note.strip() for note in found if note.strip()})
+
+
+def last_error(output: str) -> str:
+    lines = [
+        line.strip(" │|") for line in output.splitlines() if line.strip(" │|╭╰─╮╯")
+    ]
+    errors = [line for line in lines if re.match(r"^\w*(Error|Exception)\b", line)]
+    return (errors or lines or ["failed without a message"])[-1][:300]
+
+
+def measure(scene: dict, out: Path) -> dict:
+    """Make the video and the export of one scene and collect its numbers."""
+    name = scene["name"]
+    folder = out / name
+    work = out / "_work" / name
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir(parents=True)
+    result = {**scene, "ok": False}
+
+    seconds, code, output = render(name, work / "video", "-ql")
+    result["video_seconds"] = round(seconds, 2)
+    if code != 0:
+        result["error"] = "Manim could not render it: " + last_error(output)
+        return result
+    made = sorted((work / "video").rglob(f"{name}*.mp4")) or sorted(
+        (work / "video").rglob(f"{name}*.png")
+    )
+    made = [path for path in made if "partial_movie_files" not in path.parts]
+    if made:
+        result["reference"] = f"{name}/reference{made[0].suffix}"
+        shutil.copy(made[0], out / result["reference"])
+
+    seconds, code, output = render(
+        name, work / "export", "--vtk-only", "--vtk-time-series"
+    )
+    result["export_seconds"] = round(seconds, 2)
+    result["notes"] = notes_in(output)
+    exported = work / "export" / "vtk" / name
+    if code != 0 or not (exported / "animation.json").exists():
+        result["error"] = "The export failed: " + last_error(output)
+        return result
+    shutil.copytree(exported, folder / "export")
+    exported = folder / "export"
+
+    animation = json.loads((exported / "animation.json").read_text())
+    shapes = sorted(exported.rglob("*.vtp"))
+    points = {
+        path.relative_to(exported).as_posix(): sum(
+            int(n)
+            for n in re.findall(rb'NumberOfPoints="(\d+)"', path.read_bytes()[:2000])
+        )
+        for path in shapes
+    }
+    page = exported / f"{name}_viewer.html"
+    result |= {
+        "ok": True,
+        "page": f"{name}/export/{page.name}" if page.exists() else None,
+        "page_mb": megabytes([page]) if page.exists() else None,
+        "files_mb": megabytes(p for p in exported.rglob("*") if p != page),
+        "frames": len(animation["frames"]),
+        "seconds_long": round(animation.get("duration", 0), 2),
+        "different_frames": len(animation["states"]),
+        "shape_files": len(shapes),
+        "most_points_in_a_frame": max(
+            (
+                sum(points.get(item["file"], 0) for item in state["objects"])
+                for state in animation["states"]
+            ),
+            default=0,
+        ),
+        "points_stored": sum(points.values()),
+    }
+    return result
+
+
+STYLE = """
+:root { color-scheme: light dark; --line: #8884; --soft: #8882; --warn: #c0392b; }
+body { font: 15px/1.5 system-ui, sans-serif; margin: 0 auto; padding: 24px; max-width: 1200px; }
+h1 { margin: 0 0 4px; } h2 { margin: 40px 0 12px; border-bottom: 1px solid var(--line); }
+p.lead { margin: 0 0 20px; opacity: .8; }
+.wide { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+th, td { padding: 6px 10px; border-bottom: 1px solid var(--soft); text-align: right; white-space: nowrap; }
+th:first-child, td:first-child { text-align: left; }
+th { font-weight: 600; } td.warn, span.warn { color: var(--warn); font-weight: 600; }
+td small { opacity: .65; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 16px; }
+.card { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; display: flex; flex-direction: column; }
+.card video, .card img { width: 100%; aspect-ratio: 16 / 9; background: #000; display: block; object-fit: contain; }
+.card .text { padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; flex: 1; }
+.card h3 { margin: 0; font-size: 16px; } .card p { margin: 0; }
+.card dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 0; font-variant-numeric: tabular-nums; }
+.card dt { opacity: .7; } .card dd { margin: 0; text-align: right; }
+.card a.open { margin-top: auto; padding: 8px; text-align: center; border: 1px solid var(--line); border-radius: 6px; text-decoration: none; font-weight: 600; }
+.card .note { font-size: 13px; color: var(--warn); }
+.missing { aspect-ratio: 16 / 9; display: grid; place-items: center; background: var(--soft); }
+"""
+
+
+def number(value, unit="", digits=1) -> str:
+    if value is None:
+        return "–"
+    return (
+        f"{value:,.{digits}f}{unit}" if isinstance(value, float) else f"{value:,}{unit}"
+    )
+
+
+def changed(now, before, unit="", digits=1) -> str:
+    """A number, with the earlier one below it if there is one."""
+    text = number(now, unit, digits)
+    if before is None or before == now:
+        return text
+    return f"{text}<br><small>was {number(before, unit, digits)}</small>"
+
+
+def build_page(results: list[dict], before: dict[str, dict], made: str) -> str:
+    rows, groups = [], {}
+    for r in results:
+        groups.setdefault(r["group"], []).append(r)
+        old = before.get(r["name"], {})
+        if not r["ok"]:
+            rows.append(
+                f'<tr><td><a href="#{r["name"]}">{r["name"]}</a></td>'
+                f'<td colspan="7" class="warn" style="text-align:left">{html.escape(r.get("error", ""))}</td></tr>'
+            )
+            continue
+        big = ' class="warn"' if (r["page_mb"] or 0) > TOO_BIG_MB else ""
+        rows.append(
+            f'<tr><td><a href="#{r["name"]}">{r["name"]}</a></td>'
+            f"<td>{changed(r['export_seconds'], old.get('export_seconds'), ' s')}</td>"
+            f"<td{big}>{changed(r['page_mb'], old.get('page_mb'), ' MB')}</td>"
+            f"<td>{changed(r['files_mb'], old.get('files_mb'), ' MB')}</td>"
+            f"<td>{number(r['frames'])}</td>"
+            f"<td>{changed(r['shape_files'], old.get('shape_files'))}</td>"
+            f"<td>{number(r['most_points_in_a_frame'])}</td>"
+            f"<td>{changed(r['points_stored'], old.get('points_stored'))}</td></tr>"
+        )
+
+    sections = []
+    for group, members in groups.items():
+        cards = []
+        for r in members:
+            reference = r.get("reference")
+            if reference and reference.endswith(".mp4"):
+                picture = f'<video src="{reference}" controls loop muted preload="metadata"></video>'
+            elif reference:
+                picture = f'<img src="{reference}" alt="What Manim draws">'
+            else:
+                picture = '<div class="missing">no video</div>'
+            notes = "".join(
+                f'<p class="note">{html.escape(note)}</p>'
+                for note in r.get("notes", [])
+            )
+            if r["ok"]:
+                big = ' class="warn"' if (r["page_mb"] or 0) > TOO_BIG_MB else ""
+                facts = (
+                    f"<dl><dt>Export took</dt><dd>{number(r['export_seconds'], ' s')}</dd>"
+                    f"<dt>3D page</dt><dd><span{big}>{number(r['page_mb'], ' MB')}</span></dd>"
+                    f"<dt>3D files</dt><dd>{number(r['files_mb'], ' MB')}</dd>"
+                    f"<dt>Frames</dt><dd>{number(r['frames'])} in {number(r['seconds_long'], ' s')}</dd>"
+                    f"<dt>Most points in a frame</dt><dd>{number(r['most_points_in_a_frame'])}</dd></dl>"
+                )
+                link = (
+                    f'<a class="open" href="{r["page"]}">Open the 3D page</a>'
+                    if r["page"]
+                    else ""
+                )
+            else:
+                facts = f'<p class="note">{html.escape(r.get("error", ""))}</p>'
+                link = ""
+            cards.append(
+                f'<div class="card" id="{r["name"]}">{picture}<div class="text">'
+                f"<h3>{r['name']}</h3><p>{html.escape(r['purpose'])}</p>{facts}{notes}{link}"
+                "</div></div>"
+            )
+        sections.append(
+            f'<h2>{html.escape(group)}</h2><div class="cards">{"".join(cards)}</div>'
+        )
+
+    good = [r for r in results if r["ok"]]
+    summary = (
+        f"{len(good)} of {len(results)} scenes exported. "
+        f"Together: {sum(r['export_seconds'] for r in good):,.0f} s to export, "
+        f"{sum(r['page_mb'] or 0 for r in good):,.0f} MB of pages, "
+        f"{sum(r['files_mb'] for r in good):,.0f} MB of 3D files."
+    )
+    return f"""<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ManimVTK example gallery</title><style>{STYLE}</style></head><body>
+<h1>ManimVTK example gallery</h1>
+<p class="lead">{made}. {summary}<br>
+Each video is what Manim draws, at low quality. Each 3D page is the export of every frame
+at the default quality, made with <code>--vtk-only --vtk-time-series</code>.
+A page above {TOO_BIG_MB} MB is marked, because it is slow to open.</p>
+<div class="wide"><table><thead><tr><th>Scene</th><th>Export took</th><th>3D page</th><th>3D files</th>
+<th>Frames</th><th>Shape files</th><th>Most points in a frame</th><th>Points stored</th></tr></thead>
+<tbody>{"".join(rows)}</tbody></table></div>
+{"".join(sections)}
+</body></html>
+"""
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--out", type=Path, default=ROOT / "gallery-out")
+    parser.add_argument("--only", nargs="+", metavar="SCENE", help="only these scenes")
+    parser.add_argument("--before", type=Path, help="a gallery.json to compare with")
+    args = parser.parse_args()
+
+    scenes = listed_scenes()
+    if args.only:
+        unknown = set(args.only) - {s["name"] for s in scenes}
+        if unknown:
+            parser.error(f"no such scene: {', '.join(sorted(unknown))}")
+    args.out.mkdir(parents=True, exist_ok=True)
+    record = args.out / "gallery.json"
+    known = {}
+    if record.exists():
+        known = {r["name"]: r for r in json.loads(record.read_text())["scenes"]}
+
+    for scene in scenes:
+        if args.only and scene["name"] not in args.only:
+            continue
+        result = known[scene["name"]] = measure(scene, args.out)
+        state = (
+            f"{result['export_seconds']} s, page {result['page_mb']} MB"
+            if result["ok"]
+            else result["error"]
+        )
+        print(f"{scene['name']}: {state}", flush=True)
+    shutil.rmtree(args.out / "_work", ignore_errors=True)
+
+    results = [known[s["name"]] for s in scenes if s["name"] in known]
+    version = subprocess.run(
+        ["git", "-C", str(ROOT), "rev-parse", "--short", "HEAD"],
+        capture_output=True,
+        text=True,
+        check=False,
+    ).stdout.strip()
+    made = time.strftime("Made on %Y-%m-%d") + (f" from {version}" if version else "")
+    before = {}
+    if args.before:
+        before = {r["name"]: r for r in json.loads(args.before.read_text())["scenes"]}
+    record.write_text(json.dumps({"made": made, "scenes": results}, indent=1))
+    (args.out / "index.html").write_text(
+        build_page(results, before, made), encoding="utf-8"
+    )
+    print(f"Gallery: {args.out / 'index.html'}")
+    return 0 if all(r["ok"] for r in results) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
