@@ -236,8 +236,14 @@ class Network(Scene):
         points = list(range(8))
         links = [(i, (i + 1) % 8) for i in points] + [(0, 4), (2, 6), (1, 5)]
         graph = Graph(points, links, layout="circular", layout_scale=2.5, labels=True)
+        # A fixed seed, so that the video and the export show the same layout.
         self.play(Create(graph), run_time=1.5)
-        self.play(graph.animate.change_layout("spring", layout_scale=3), run_time=1.5)
+        self.play(
+            graph.animate.change_layout(
+                "spring", layout_scale=3, layout_config={"seed": 3}
+            ),
+            run_time=1.5,
+        )
         self.wait(0.5)
 
 
