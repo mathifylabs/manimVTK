@@ -151,6 +151,11 @@ title = "Complete after reuse, exact for parts"
 promise = "The export is complete when Manim reuses a cached video, and covers exactly the part that is rendered."
 known_broken = []
 
+[FILE-4]
+title = "Says how large points are"
+promise = "An export says how large each point of a point cloud is: the side of the square that Manim paints for it in the video of the same command, in scene units."
+known_broken = []
+
 [VIEWER-1]
 title = "Opens by double-click"
 promise = "The exported page shows the scene when it is opened as a file: no server, no internet, no setup."
@@ -189,6 +194,11 @@ known_broken = []
 [VIEWER-8]
 title = "Outlines as thick as in the video"
 promise = "On the page, every outline is as thick as in Manim's video: seen from the front or from the side, pinned to the screen or facing the viewer, and after the scene is turned. Zooming in makes it thicker. An outline that Manim paints behind its shape stays behind it."
+known_broken = []
+
+[VIEWER-9]
+title = "Points as large as in the video"
+promise = "On the page, the points of a point cloud are squares as large as in Manim's video, from the front and from the side, near and far. Zooming in makes them larger."
 known_broken = []
 
 [SHADE-1]
@@ -306,6 +316,9 @@ must_catch = [
     "page: plays at half speed",
     "page: outlines four times thinner",
     "page: outlines twice as thick",
+    "point sizes lost",
+    "points twice as large",
+    "page: points half as large",
     "vtk-only still draws",
     "vtk-only still writes a video",
     "vtk-only leaves out pauses",

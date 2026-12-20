@@ -42,6 +42,13 @@ __all__ = [
 LINE_WIDTH_ARRAY = "LineWidth"
 """Name of the point data that holds the thickness of exported lines, in scene units."""
 
+POINT_SIZE_ARRAY = "PointSize"
+"""Name of the point data that holds the size of the points of a point cloud.
+
+It is the side of the square that Manim paints for each point, in scene units. It is 0
+for points that are corners of faces and lines.
+"""
+
 NORMALS_ARRAY = "Normals"
 """Name of the point data that says which way a shaded surface faces.
 
@@ -69,6 +76,7 @@ def _make_polydata(
     line: bool = False,
     line_width: float | np.ndarray = 0.0,
     normals: np.ndarray | None = None,
+    point_size: float = 0.0,
 ) -> Any:
     """Build PolyData from arrays.
 
@@ -90,6 +98,8 @@ def _make_polydata(
     normals : np.ndarray, optional
         Which way the surface faces at each point, with shape (N, 3) or (3,). If None,
         the points are not shaded.
+    point_size : float
+        Size of the points in scene units, if they are the points of a point cloud.
     """
     vtk = _get_vtk()
     numpy_to_vtk = vtk.numpy_to_vtk
@@ -119,6 +129,9 @@ def _make_polydata(
     widths = numpy_to_vtk(widths, deep=True)
     widths.SetName(LINE_WIDTH_ARRAY)
     polydata.GetPointData().AddArray(widths)
+    sizes = numpy_to_vtk(np.full(len(points), point_size, dtype=np.float32), deep=True)
+    sizes.SetName(POINT_SIZE_ARRAY)
+    polydata.GetPointData().AddArray(sizes)
     facing = np.zeros((len(points), 3), dtype=np.float32)
     if normals is not None:
         facing[:] = normals
@@ -446,11 +459,45 @@ def vmobject_to_vtk_polydata(mobj: VMobject, outlines: str | None = None) -> Any
     return mobject_to_vtk_polydata(mobj, outlines)
 
 
+_seen_height: float | None = None
+
+
+@contextmanager
+def seen_by(camera: Any) -> Iterator[None]:
+    """Convert point clouds for the picture that a camera takes.
+
+    Manim paints each point of a point cloud as a number of pixels. How large that is in
+    the scene depends on how much of the scene the camera shows.
+
+    Parameters
+    ----------
+    camera : Camera, optional
+        The camera of the scene. If None, uses Manim's default view.
+    """
+    global _seen_height
+    before = _seen_height
+    _seen_height = float(camera.frame_height) if camera is not None else None
+    try:
+        yield
+    finally:
+        _seen_height = before
+
+
+def point_size_in_scene_units(stroke_width: float) -> float:
+    """Return the side of the square that Manim paints for a point of a point cloud."""
+    height = config.frame_height if _seen_height is None else _seen_height
+    # Manim paints every point as a square of whole pixels of the video.
+    return float(int(stroke_width) * height / config.pixel_height)
+
+
 def _point_cloud_to_vtk_polydata(mobj: PMobject) -> Any:
     """Convert the dots of a point cloud, without its submobjects."""
     vtk = _get_vtk()
 
-    polydata = _make_polydata(mobj.points, np.rint(255 * mobj.rgbas))
+    size = point_size_in_scene_units(mobj.stroke_width)
+    polydata = _make_polydata(
+        mobj.points, np.rint(255 * mobj.rgbas), point_size=float(size)
+    )
     dots = vtk.vtkCellArray()
     for i in range(len(mobj.points)):
         dots.InsertNextCell(1, [i])

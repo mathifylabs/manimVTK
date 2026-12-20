@@ -17,6 +17,7 @@ from manimvtk import (
     Group,
     ManimColor,
     MovingCameraScene,
+    PMobject,
     PointCloudDot,
     Scene,
     Sphere,
@@ -336,3 +337,31 @@ def test_background_color(export_scene, color, where):
     view = oracles.open_scene(entry).view
     assert view is not None, "there is no scene.json"
     np.testing.assert_allclose(view["background"], color.to_rgb(), atol=1e-3)
+
+
+# FILE-4: says how large points are
+
+
+@pytest.mark.promise("FILE-4")
+@pytest.mark.parametrize("width", [1, 4, 9.7, 20])
+def test_points_of_a_cloud_say_how_large_they_are(export_scene, width):
+    def lone_point():
+        cloud = PMobject(stroke_width=width)
+        cloud.add_points([[3, 0.5, 0]], color="#FF0000")
+        return Group(cloud, Square(color="#0000FF"))
+
+    scene, entry = export_scene(scene_with(lone_point))
+    # Manim paints a point as a square. Its side in the picture is the judge.
+    picture = last_frame(scene)
+    red = (picture[:, :, 0] > 128) & (picture[:, :, 2] < 128)
+    side = np.sqrt(red.sum()) * 8 / HEIGHT
+
+    data = oracles.read_polydata(entry.parent / oracles.open_scene(entry).files[0])
+    sizes = data.GetPointData().GetArray("PointSize")
+    assert sizes is not None, "the size of the points is missing"
+    assert data.GetNumberOfVerts() == 1
+    point = data.GetVerts().GetData().GetValue(1)
+    assert sizes.GetValue(point) == pytest.approx(side, rel=1e-3)
+    others = [sizes.GetValue(i) for i in range(sizes.GetNumberOfTuples()) if i != point]
+    assert others, "the square is missing"
+    assert max(others) == 0, "corners of lines are not points of a cloud"

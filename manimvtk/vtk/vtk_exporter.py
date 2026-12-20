@@ -25,7 +25,12 @@ from .scene_view import (
     mobjects_in_drawing_order,
     split_by_role,
 )
-from .vtk_mobject_adapter import mobject_to_vtk_polydata, reusing_shapes
+from .vtk_mobject_adapter import (
+    mobject_to_vtk_polydata,
+    point_size_in_scene_units,
+    reusing_shapes,
+    seen_by,
+)
 from .web_viewer import write_viewer
 
 if TYPE_CHECKING:
@@ -178,7 +183,8 @@ class VTKExporter:
         multiblock = vtk.vtkMultiBlockDataSet()
         for mobject in mobjects:
             for part, role in split_by_role(mobject, camera):
-                polydata = mobject_to_vtk_polydata(part)
+                with seen_by(camera):
+                    polydata = mobject_to_vtk_polydata(part)
                 if polydata.GetNumberOfPoints() == 0:
                     continue
                 index, name = len(objects), mobject.__class__.__name__
@@ -272,7 +278,8 @@ class VTKExporter:
         objects = []
         for mobject in mobjects:
             for part, role in split_by_role(mobject, camera):
-                file = self._store_object(part)
+                with seen_by(camera):
+                    file = self._store_object(part)
                 if file is not None:
                     name = mobject.__class__.__name__
                     objects.append({"file": file, "name": name, **role})
@@ -289,7 +296,14 @@ class VTKExporter:
 
     def _store_object(self, mobject: Mobject) -> str | None:
         """Write a mobject to a file of its own, unless an equal one exists."""
-        key = fingerprint(mobject)
+        from manimvtk.mobject.types.point_cloud_mobject import PMobject
+
+        key: Any = fingerprint(mobject)
+        clouds = [m for m in mobject.get_family() if isinstance(m, PMobject)]
+        if clouds:
+            # The points of a point cloud change size when the camera zooms.
+            sizes = tuple(point_size_in_scene_units(m.stroke_width) for m in clouds)
+            key = (key, sizes)
         if key not in self._object_files:
             with reusing_shapes(self._shapes):
                 polydata = mobject_to_vtk_polydata(mobject)

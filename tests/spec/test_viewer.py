@@ -24,7 +24,9 @@ from manimvtk import (
     YELLOW,
     Circle,
     Line,
+    MovingCameraScene,
     ParametricFunction,
+    PMobject,
     Rectangle,
     Scene,
     Sphere,
@@ -406,6 +408,25 @@ def column(x):
     return int(round(WIDTH / 2 + x * PIXELS))
 
 
+def from_the_side(camera, tilt):
+    """The camera of a flat scene, turned around the horizontal line through its middle."""
+    away = np.linalg.norm(np.subtract(camera["position"], camera["focalPoint"]))
+    direction = np.array([0, -np.sin(tilt), np.cos(tilt)])
+    return {
+        **camera,
+        "position": list(np.array(camera["focalPoint"]) + away * direction),
+        "viewUp": [0, float(np.cos(tilt)), float(np.sin(tilt))],
+    }
+
+
+def zoom_in_by_hand(opened):
+    box = opened.page.locator("#view").bounding_box()
+    opened.page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    for _ in range(3):
+        opened.page.mouse.wheel(0, -400)
+        opened.page.wait_for_timeout(200)
+
+
 @pytest.mark.promise("VIEWER-8")
 @every_engine
 @pytest.mark.parametrize("name", ["ThickOutlines", "OutlinesInSpace"])
@@ -465,17 +486,8 @@ def test_outlines_stay_thick_from_the_side(browsers, export_page, engine):
         assert front["the square"] == pytest.approx(2 * PIXELS, abs=2)
 
         # Look from 60 degrees to the side, turning around the red line.
-        away = np.linalg.norm(np.subtract(camera["position"], camera["focalPoint"]))
         tilt = np.radians(60)
-        side = {
-            **camera,
-            "position": list(
-                np.array(camera["focalPoint"])
-                + away * np.array([0, -np.sin(tilt), np.cos(tilt)])
-            ),
-            "viewUp": [0, float(np.cos(tilt)), float(np.sin(tilt))],
-        }
-        opened.call(f"setCamera({json.dumps(side)})")
+        opened.call(f"setCamera({json.dumps(from_the_side(camera, tilt))})")
         turned = measure()
         assert turned["the square"] == pytest.approx(PIXELS, abs=2), (
             "the view did not turn"
@@ -492,13 +504,7 @@ def test_outlines_stay_thick_from_the_side(browsers, export_page, engine):
 
         # Zooming in by hand makes outlines thicker, like everything else.
         opened.call("resetView()")
-        box = opened.page.locator("#view").bounding_box()
-        opened.page.mouse.move(
-            box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
-        )
-        for _ in range(3):
-            opened.page.mouse.wheel(0, -400)
-            opened.page.wait_for_timeout(200)
+        zoom_in_by_hand(opened)
         closer = measure()
         grown = closer["the square"] / front["the square"]
         assert grown > 1.15, "nothing got larger"
@@ -526,6 +532,104 @@ def test_an_outline_behind_its_shape_stays_behind_it(browsers, export_page, engi
     green = painted(picture, GREEN)[:, column(0)].sum()
     assert 6 * PIXELS - green - inside == pytest.approx(0.4 * PIXELS, abs=3)
     compare(last_frame(scene), picture, f"page DarkEdge {engine}", 0.97, 10)
+
+
+# VIEWER-9: points as large as in the video
+
+
+def cloud(places, color, width):
+    points = PMobject(stroke_width=width)
+    points.add_points(places, color=color)
+    return points
+
+
+class Cloud(Scene):
+    """Point clouds with large and small points, and a square to see the view turn."""
+
+    def construct(self):
+        self.add(Square(2, color=GREEN, fill_opacity=1, stroke_width=0).shift(4 * LEFT))
+        self.add(cloud([ORIGIN, 3 * RIGHT + UP, 2 * RIGHT + 2 * DOWN + OUT], RED, 12))
+        spread = np.random.default_rng(1).uniform(-1, 1, (300, 3)) * [1.5, 1, 1]
+        self.add(cloud(spread + 4 * RIGHT + 2 * UP, BLUE, 4))
+
+
+class CloudInSpace(ThreeDScene):
+    """Point clouds near and far, seen from the side by a camera that is zoomed out."""
+
+    def construct(self):
+        self.set_camera_orientation(phi=70 * DEGREES, theta=-50 * DEGREES, zoom=0.8)
+        ring = [[3 * np.cos(t), 3 * np.sin(t), 0] for t in np.linspace(0, 6, 24)]
+        self.add(cloud(ring, RED, 10))
+        self.add(cloud([[0, 0, z] for z in np.linspace(0, 3, 12)], "#FFFF00", 6))
+
+
+class CloudCloseUp(MovingCameraScene):
+    """A point cloud seen through a frame that is half as large."""
+
+    def construct(self):
+        self.camera.frame.scale(0.5)
+        self.add(cloud([ORIGIN, RIGHT + UP, 2 * LEFT + DOWN], RED, 12))
+        self.add(
+            Square(1, color=GREEN, fill_opacity=1, stroke_width=0).shift(2 * RIGHT)
+        )
+
+
+CLOUDS = {scene.__name__: scene for scene in (Cloud, CloudInSpace, CloudCloseUp)}
+
+
+@pytest.mark.promise("VIEWER-9")
+@every_engine
+@pytest.mark.parametrize("name", CLOUDS)
+def test_points_are_as_large_as_manim_draws_them(browsers, export_page, name, engine):
+    scene, _, page = export_page(CLOUDS[name])
+    with browsers.open(engine, page.as_uri()) as opened:
+        assert_shows_a_scene(opened)
+        compare(last_frame(scene), opened.picture(), f"page {name} {engine}", 0.7, 12)
+        if name == "CloudCloseUp":
+            # The point in the middle is as large as without the close-up.
+            manim = painted(last_frame(scene), RED)[:, column(0)].sum()
+            assert manim == 12
+            assert painted(opened.picture(), RED)[:, column(0)].sum() == pytest.approx(
+                manim, abs=1.5
+            )
+
+
+@pytest.mark.promise("VIEWER-9")
+@every_engine
+def test_points_stay_large_from_the_side(browsers, export_page, engine):
+    scene, _, page = export_page(Cloud)
+    camera = json.loads((page.parent / "scene.json").read_text())["camera"]
+    # The point in the middle of the picture, as Manim paints it.
+    manim = painted(last_frame(scene), RED)[:, column(0)].sum()
+    assert manim == 12
+    with browsers.open(engine, page.as_uri()) as opened:
+
+        def measure():
+            picture = opened.picture()
+            return (
+                painted(picture, RED)[:, column(0)].sum(),
+                painted(picture, RED)[HEIGHT // 2, column(-1) : column(1)].sum(),
+                np.sqrt(painted(picture, GREEN).sum()),
+            )
+
+        high, wide, square = measure()
+        assert (high, wide) == pytest.approx((manim, manim), abs=1.5)
+        assert square == pytest.approx(2 * PIXELS, abs=2)
+
+        opened.call(f"setCamera({json.dumps(from_the_side(camera, np.radians(60)))})")
+        high, wide, turned = measure()
+        # The square is half as high from there.
+        assert turned == pytest.approx(np.sqrt(2) * PIXELS, abs=2), (
+            "the view did not turn"
+        )
+        assert (high, wide) == pytest.approx((manim, manim), abs=1.5)
+
+        # Zooming in by hand makes points larger, like everything else.
+        opened.call("resetView()")
+        zoom_in_by_hand(opened)
+        high, wide, closer = measure()
+        assert closer / square > 1.15, "nothing got larger"
+        assert high == pytest.approx(manim * closer / square, abs=2)
 
 
 # VIEWER-5: every browser, and phones

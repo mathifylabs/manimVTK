@@ -372,6 +372,15 @@ function layOutRibbon(ribbon, view) {
   ribbon.polydata.modified();
 }
 
+/**
+ * How large the points of a point cloud are, in scene units. Manim paints each one as a
+ * square of that size, which faces the viewer and is equally large wherever it is.
+ */
+function pointSizeOf(polydata) {
+  const sizes = polydata.getPointData().getArrayByName('PointSize');
+  return sizes ? sizes.getRange()[1] : 0;
+}
+
 export async function open(container, { data, load }) {
   const animation = asAnimation(data);
 
@@ -412,7 +421,8 @@ export async function open(container, { data, load }) {
       try {
         const reader = XMLPolyDataReader.newInstance();
         reader.parseAsArrayBuffer(bytes);
-        loaded.set(file, splitOutlines(reader.getOutputData(0)));
+        const read = reader.getOutputData(0);
+        loaded.set(file, { ...splitOutlines(read), pointSize: pointSizeOf(read) });
       } catch (error) {
         throw new ViewerError(`${file} is not a valid VTK file.`);
       }
@@ -490,9 +500,9 @@ export async function open(container, { data, load }) {
     const lit = light ? light.position.join(',') : '';
     const key = `${item.space === 'screen'}|${copy}|${lit}|${item.file}`;
     if (!drawn.has(key)) {
-      const { rest, outlines } = loaded.get(item.file);
+      const { rest, outlines, pointSize } = loaded.get(item.file);
       const renderer = item.space === 'screen' ? screen : world;
-      const made = { actors: [], ribbons: [] };
+      const made = { actors: [], ribbons: [], pointSize };
       // Each actor with how far in front of the inside of the object it is drawn.
       made.actors.push([newActor(light ? shade(rest, light.position) : rest, renderer), 0]);
       for (const some of outlines) {
@@ -505,12 +515,16 @@ export async function open(container, { data, load }) {
     return drawn.get(key);
   }
 
-  // The ribbons in the picture, and whether each one turns with the scene.
+  // The ribbons in the picture, and whether each one turns with the scene. The same for
+  // point clouds: the actor that draws one, and how large its points are.
   let ribbons = [];
+  let clouds = [];
   function layOutRibbons() {
     if (shown < 0) return;
     const state = animation.states[animation.frames[shown].state];
     const high = Math.max(container.clientHeight, 1);
+    // The picture can have more pixels than the page says, on sharp screens.
+    const drawnHigh = window3d.getApiSpecificRenderWindow().getSize()[1];
     // Pinned objects and labels are always seen from the front, at the size of the frame.
     const still = {
       key: `still|${state.frame[1]}|${high}`,
@@ -518,6 +532,7 @@ export async function open(container, { data, load }) {
       position: null,
       thicker: () => 1,
       pixel: () => state.frame[1] / high,
+      share: 1 / state.frame[1],
     };
     const direction = camera.getDirectionOfProjection();
     let turning;
@@ -529,6 +544,7 @@ export async function open(container, { data, load }) {
         position: null,
         thicker: () => 1,
         pixel: () => pixel,
+        share: 1 / (2 * camera.getParallelScale()),
       };
     } else {
       // Manim paints an outline equally thick wherever it is. With the camera of the
@@ -548,9 +564,15 @@ export async function open(container, { data, load }) {
         position,
         thicker: (away) => away / distance / zoom,
         pixel: (away) => (2 * Math.abs(away) * tangent) / high,
+        share: 1 / (zoom * 2 * distance * tangent),
       };
     }
     for (const [ribbon, turns] of ribbons) layOutRibbon(ribbon, turns ? turning : still);
+    // `share` is the part of the height of the picture that one scene unit takes up.
+    for (const [actor, size, turns] of clouds) {
+      const pixels = size * (turns ? turning : still).share * drawnHigh;
+      actor.getProperty().setPointSize(Math.max(pixels, 1));
+    }
   }
 
   function showFrame(index) {
@@ -562,6 +584,7 @@ export async function open(container, { data, load }) {
     }
     labels = [];
     ribbons = [];
+    clouds = [];
     const copies = new Map();
     state.objects.forEach((item, order) => {
       // The same file can be in a frame more than once.
@@ -569,6 +592,9 @@ export async function open(container, { data, load }) {
       copies.set(item.file, copy + 1);
       const made = drawnFor(item, copy, state.light);
       for (const ribbon of made.ribbons) ribbons.push([ribbon, item.space === 'world']);
+      if (made.pointSize > 0) {
+        clouds.push([made.actors[0][0], made.pointSize, item.space === 'world']);
+      }
       for (const [actor, over] of made.actors) {
         actor.setVisibility(true);
         // Manim draws later objects over earlier ones, and the outline of a shape over

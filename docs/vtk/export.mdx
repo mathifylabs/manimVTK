@@ -195,6 +195,12 @@ VTK files hold geometry only. `scene.json` tells a viewer how to show it:
 
 Images are not exported. The `exponential_projection` option of the 3D camera is not supported.
 
+### Point clouds
+
+Manim paints each point of a point cloud (a `PMobject`) as a square of `stroke_width` pixels of the video. A larger video therefore has smaller points, and so does a camera that shows more of the scene. Every `.vtp` file has a point array `PointSize` with the side of that square in scene units, for the size of video that the command was run with and for the camera of that moment. It is 0 for points that are corners of faces and lines.
+
+The web page draws the points as squares of that size. Other viewers draw them one pixel large unless you tell them to use this data. In ParaView, set **Point Size**, or use the **Glyph** filter scaled by `PointSize`.
+
 ### Shading
 
 Manim makes 3D objects lighter where they face its light and darker where they face away. The files keep the plain colors, and say what is needed to shade them:

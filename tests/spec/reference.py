@@ -36,13 +36,16 @@ class Sheet:
         self.normals = vtk.vtkFloatArray()
         self.normals.SetNumberOfComponents(3)
         self.normals.SetName("Normals")
+        self.sizes = vtk.vtkFloatArray()
+        self.sizes.SetName("PointSize")
 
-    def _add(self, cells, corners, colors, width=0.0, normals=None):
+    def _add(self, cells, corners, colors, width=0.0, normals=None, size=0.0):
         first = self.points.GetNumberOfPoints()
         for i, (corner, color) in enumerate(zip(corners, colors)):
             self.points.InsertNextPoint(*map(float, corner))
             self.colors.InsertNextTuple4(*(round(255 * float(c)) for c in color))
             self.widths.InsertNextValue(width)
+            self.sizes.InsertNextValue(size)
             facing = (0, 0, 0) if normals is None else normals[i]
             self.normals.InsertNextTuple3(*map(float, facing))
         cells.InsertNextCell(len(corners), range(first, first + len(corners)))
@@ -69,6 +72,7 @@ class Sheet:
         result.GetPointData().SetScalars(self.colors)
         result.GetPointData().AddArray(self.widths)
         result.GetPointData().AddArray(self.normals)
+        result.GetPointData().AddArray(self.sizes)
         return result
 
 
@@ -250,6 +254,10 @@ def add_solid(sheet, source, color):
         sheet.face(corners, [color] * 3)
 
 
+# How much of the scene the camera shows from top to bottom, in scene units.
+seen_height = config.frame_height
+
+
 def reference_polydata(mobject):
     sheet = Sheet()
 
@@ -258,8 +266,10 @@ def reference_polydata(mobject):
             add_surface(sheet, part)
             return
         if isinstance(part, PMobject):
+            # A square of whole pixels of the video, measured in scene units.
+            size = int(part.stroke_width) * seen_height / config.pixel_height
             for dot, color in zip(part.points, part.rgbas):
-                sheet._add(sheet.dots, [dot], [color])
+                sheet._add(sheet.dots, [dot], [color], size=size)
         elif isinstance(part, VMobject) and len(part.points) >= 4:
             add_outline(sheet, part, background=True)
             if part.get_fill_rgbas()[:, 3].max() > 0:
@@ -315,7 +325,9 @@ def export_scene(scene, folder):
     """Write a whole scene from scratch."""
     shutil.rmtree(folder / "parts", ignore_errors=True)
     (folder / "parts").mkdir(parents=True)
+    global seen_height
     camera = scene.renderer.camera
+    seen_height = camera.frame_height
     pinned = getattr(camera, "fixed_in_frame_mobjects", set())
     facing = getattr(camera, "fixed_orientation_mobjects", {})
 
