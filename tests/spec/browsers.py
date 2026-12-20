@@ -112,9 +112,9 @@ class Browsers:
         page.on("pageerror", lambda error: opened.errors.append(str(error)))
         page.on(
             "console",
-            lambda message: opened.errors.append(message.text)
-            if message.type == "error"
-            else None,
+            lambda message: (
+                opened.errors.append(message.text) if message.type == "error" else None
+            ),
         )
 
         def offline(route):

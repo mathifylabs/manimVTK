@@ -98,7 +98,26 @@ def _no_thickness(polydata):
     return result
 
 
+def _no_point_sizes(polydata):
+    result = _copy(polydata)
+    result.GetPointData().RemoveArray("PointSize")
+    return result
+
+
+def _larger_points(polydata):
+    result = _copy(polydata)
+    sizes = vtk.vtkFloatArray()
+    sizes.DeepCopy(result.GetPointData().GetArray("PointSize"))
+    for i in range(sizes.GetNumberOfTuples()):
+        sizes.SetValue(i, 2 * sizes.GetValue(i))
+    result.GetPointData().RemoveArray("PointSize")
+    result.GetPointData().AddArray(sizes)
+    return result
+
+
 EXPORT = {
+    "point sizes lost": _no_point_sizes,
+    "points twice as large": _larger_points,
     "all points at the origin": _move_points(lambda x, y, z: (0, 0, 0)),
     "everything ten times too big": _move_points(
         lambda x, y, z: (10 * x, 10 * y, 10 * z)
@@ -356,8 +375,8 @@ def _half_speed(data, states):
         data["frameRate"] /= 2
 
 
-def _outlines_times(factor):
-    """Change how thick the files that are packed into a web page say outlines are."""
+def _array_times(array, factor):
+    """Scale an array of the files that are packed into a web page."""
 
     def corrupt(page):
         text = page.read_text(encoding="utf-8")
@@ -375,7 +394,7 @@ def _outlines_times(factor):
             reader.SetInputString(base64.b64decode(content))
             reader.Update()
             data = reader.GetOutput()
-            widths = data.GetPointData().GetArray("LineWidth")
+            widths = data.GetPointData().GetArray(array)
             if widths is None:
                 continue
             for i in range(widths.GetNumberOfTuples()):
@@ -398,8 +417,9 @@ def _outlines_times(factor):
 
 # These act on the finished web page.
 PAGE = {
-    "page: outlines four times thinner": _outlines_times(0.25),
-    "page: outlines twice as thick": _outlines_times(2),
+    "page: outlines four times thinner": _array_times("LineWidth", 0.25),
+    "page: outlines twice as thick": _array_times("LineWidth", 2),
+    "page: points half as large": _array_times("PointSize", 0.5),
     "page: camera looks straight down": _each_state(_look_down),
     "page: zoom lost": _each_state(_lose_zoom),
     "page: pins and labels not marked": _each_state(_all_in_world),

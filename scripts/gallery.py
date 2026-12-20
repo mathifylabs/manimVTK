@@ -5,8 +5,8 @@
     python scripts/gallery.py --before old/gallery.json   # also show earlier numbers
 
 For each scene of ``example_scenes/gallery.py`` this makes Manim's video in a small size,
-to see what the scene should look like, and exports every frame at the default quality
-with ``--vtk-only --vtk-time-series``, which is what a user gets. The page lists how long
+to see what the scene should look like, and exports every frame of the same small video
+with ``--vtk-only --vtk-time-series``, 60 frames for each second. The page lists how long
 each export took and how large it is. ``gallery.json`` holds the same numbers.
 
 With ``scripts/referee.sh python scripts/gallery.py --out /out/gallery`` it runs in the
@@ -107,8 +107,11 @@ def measure(scene: dict, out: Path) -> dict:
         result["reference"] = f"{name}/reference{made[0].suffix}"
         shutil.copy(made[0], out / result["reference"])
 
+    # The same size of picture as the video. Manim paints the points of a point cloud
+    # as a number of pixels, so their size in the scene depends on it. Nothing else in
+    # an export does.
     seconds, code, output = render(
-        name, work / "export", "--vtk-only", "--vtk-time-series"
+        name, work / "export", "-ql", "--fps", "60", "--vtk-only", "--vtk-time-series"
     )
     result["export_seconds"] = round(seconds, 2)
     result["notes"] = notes_in(output)
@@ -365,7 +368,7 @@ def build_page(results: list[dict], before: dict[str, dict], made: str) -> str:
 <h1>ManimVTK example gallery</h1>
 <p class="lead">{made}. {summary}<br>
 Each video is what Manim draws, in a small size. Each 3D page is the export of every frame
-at the default quality, made with <code>--vtk-only --vtk-time-series</code>.
+of that video, 60 for each second, made with <code>--vtk-only --vtk-time-series</code>.
 A page above {TOO_BIG_MB} MB is marked, because it is large to send. <b>Match</b> compares the
 3D page with the video at three moments: 1 means that both show the same silhouette, and the
 lowest of the three is listed. Below {LOW_MATCH} it is marked.</p>

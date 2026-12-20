@@ -42,6 +42,13 @@ __all__ = [
 LINE_WIDTH_ARRAY = "LineWidth"
 """Name of the point data that holds the thickness of exported lines, in scene units."""
 
+POINT_SIZE_ARRAY = "PointSize"
+"""Name of the point data that holds the size of the points of a point cloud.
+
+It is the side of the square that Manim paints for each point, in scene units. It is 0
+for points that are corners of faces and lines.
+"""
+
 NORMALS_ARRAY = "Normals"
 """Name of the point data that says which way a shaded surface faces.
 
@@ -69,6 +76,7 @@ def _make_polydata(
     line: bool = False,
     line_width: float | np.ndarray = 0.0,
     normals: np.ndarray | None = None,
+    point_size: float = 0.0,
 ) -> Any:
     """Build PolyData from arrays.
 
@@ -90,6 +98,8 @@ def _make_polydata(
     normals : np.ndarray, optional
         Which way the surface faces at each point, with shape (N, 3) or (3,). If None,
         the points are not shaded.
+    point_size : float
+        Size of the points in scene units, if they are the points of a point cloud.
     """
     vtk = _get_vtk()
     numpy_to_vtk = vtk.numpy_to_vtk
@@ -119,6 +129,9 @@ def _make_polydata(
     widths = numpy_to_vtk(widths, deep=True)
     widths.SetName(LINE_WIDTH_ARRAY)
     polydata.GetPointData().AddArray(widths)
+    sizes = numpy_to_vtk(np.full(len(points), point_size, dtype=np.float32), deep=True)
+    sizes.SetName(POINT_SIZE_ARRAY)
+    polydata.GetPointData().AddArray(sizes)
     facing = np.zeros((len(points), 3), dtype=np.float32)
     if normals is not None:
         facing[:] = normals
@@ -450,7 +463,11 @@ def _point_cloud_to_vtk_polydata(mobj: PMobject) -> Any:
     """Convert the dots of a point cloud, without its submobjects."""
     vtk = _get_vtk()
 
-    polydata = _make_polydata(mobj.points, np.rint(255 * mobj.rgbas))
+    # Manim paints every point as a square of whole pixels of the video.
+    size = int(mobj.stroke_width) * config.frame_height / config.pixel_height
+    polydata = _make_polydata(
+        mobj.points, np.rint(255 * mobj.rgbas), point_size=float(size)
+    )
     dots = vtk.vtkCellArray()
     for i in range(len(mobj.points)):
         dots.InsertNextCell(1, [i])

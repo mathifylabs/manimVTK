@@ -8,7 +8,12 @@
 
 ### Fixed
 
+- Point clouds are visible on the web page. Each point is a square as large as in Manim's video. Before, each point was a single dim pixel.
 - The web page draws outlines as thick as Manim does. Before, every outline was one pixel thin, whatever its thickness: lines, circles, plotted curves, grids and the borders of tables. Outlines keep their thickness when the scene is turned, and get thicker when you zoom in. The exported files have not changed.
+
+### Changed files
+
+- Every `.vtp` file has a new point array `PointSize`: the size of the points of a point cloud in scene units, and 0 for all other points. Nothing that 0.21.0 wrote has moved or changed.
 
 ### Changed
 
