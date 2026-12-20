@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.22.0
+
+Exports can skip the video and are faster, and the web page shows outlines and point clouds as Manim draws them.
 
 ### Added
 
