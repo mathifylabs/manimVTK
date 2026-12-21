@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- On the web page, the shapes of one group no longer flicker or show through each other when a flat scene is turned, for example a box with its label. Shapes in the same plane now cover each other as in Manim's video from every side.
+- On the web page, a solid shape is no longer dim when its group also has see-through shapes, for example solid text on a see-through circle.
+- At a flat viewing angle, an earlier outline no longer shows as specks over a later shape.
+
+- `self.wait(0)` and `self.pause(0)` do nothing instead of stopping the render with an error, and `Sector` takes `outer_radius` and `inner_radius` again. Scenes written for Manim 0.18 use both.
+
+### Added
+
+- The viewer has a `close()` function for sites that use `viewer/src/viewer.js`. It removes the picture and gives back the listeners and the 3D drawing context.
+
+### Changed files
+
+- Every `.vtp` file has a new point array `PaintOrder`: the place of each fill and outline in the order in which Manim paints them. Nothing that 0.22.0 wrote has moved or changed. The web page needs this array: an export from 0.22.0 or before, shown with the new viewer, has outlines that flicker against their shapes.
+
 ## 0.22.0
 
 Exports can skip the video and are faster, and the web page shows outlines and point clouds as Manim draws them.

@@ -43,6 +43,10 @@ LINE_WIDTH_ARRAY = "LineWidth"
 """Name of the point data that holds the thickness of exported lines, in scene units."""
 
 POINT_SIZE_ARRAY = "PointSize"
+PAINT_ORDER_ARRAY = "PaintOrder"
+"""Point data that says in which order Manim paints the pieces of an object: a piece
+with a higher number is painted over a piece with a lower one that lies in the same
+plane. All points of a piece have its number."""
 """Name of the point data that holds the size of the points of a point cloud.
 
 It is the side of the square that Manim paints for each point, in scene units. It is 0
@@ -77,6 +81,7 @@ def _make_polydata(
     line_width: float | np.ndarray = 0.0,
     normals: np.ndarray | None = None,
     point_size: float = 0.0,
+    paint_order: int | np.ndarray = 0,
 ) -> Any:
     """Build PolyData from arrays.
 
@@ -100,6 +105,8 @@ def _make_polydata(
         the points are not shaded.
     point_size : float
         Size of the points in scene units, if they are the points of a point cloud.
+    paint_order : int or np.ndarray
+        The place of the piece in the order of painting, for all points or for each one.
     """
     vtk = _get_vtk()
     numpy_to_vtk = vtk.numpy_to_vtk
@@ -138,6 +145,10 @@ def _make_polydata(
     vtk_normals = numpy_to_vtk(facing, deep=True)
     vtk_normals.SetName(NORMALS_ARRAY)
     polydata.GetPointData().AddArray(vtk_normals)
+    order = np.array(np.broadcast_to(paint_order, len(points)), dtype=np.int32)
+    order = numpy_to_vtk(order, deep=True)
+    order.SetName(PAINT_ORDER_ARRAY)
+    polydata.GetPointData().AddArray(order)
     return polydata
 
 
@@ -404,8 +415,12 @@ def _flat_shape_pieces(mobj: VMobject, outlines: str) -> list[_Piece]:
     return pieces
 
 
-def _pieces_to_polydata(pieces: list[_Piece]) -> Any:
-    """Build one PolyData from pieces, with their points and cells in the given order."""
+def _pieces_to_polydata(pieces: list[_Piece], first: int = 0) -> Any:
+    """Build one PolyData from pieces, with their points and cells in the given order.
+
+    That is the order in which Manim paints them. ``first`` is the number of the first
+    piece in it.
+    """
     vtk = _get_vtk()
     pieces = [piece for piece in pieces if len(piece.points) > 0]
     if not pieces:
@@ -431,6 +446,7 @@ def _pieces_to_polydata(pieces: list[_Piece]) -> Any:
         np.concatenate([piece.colors for piece in pieces]),
         line_width=widths,
         normals=normals,
+        paint_order=first + np.repeat(np.arange(len(pieces)), counts),
     )
     if faces:
         corners = np.concatenate(faces).reshape(-1)
@@ -490,13 +506,16 @@ def point_size_in_scene_units(stroke_width: float) -> float:
     return float(int(stroke_width) * height / config.pixel_height)
 
 
-def _point_cloud_to_vtk_polydata(mobj: PMobject) -> Any:
+def _point_cloud_to_vtk_polydata(mobj: PMobject, paint_order: int = 0) -> Any:
     """Convert the dots of a point cloud, without its submobjects."""
     vtk = _get_vtk()
 
     size = point_size_in_scene_units(mobj.stroke_width)
     polydata = _make_polydata(
-        mobj.points, np.rint(255 * mobj.rgbas), point_size=float(size)
+        mobj.points,
+        np.rint(255 * mobj.rgbas),
+        point_size=float(size),
+        paint_order=paint_order,
     )
     dots = vtk.vtkCellArray()
     for i in range(len(mobj.points)):
@@ -510,6 +529,7 @@ def surface_to_vtk_polydata(
     u_range: tuple[float, float] | None = None,
     v_range: tuple[float, float] | None = None,
     resolution: tuple[int, int] = (50, 50),
+    paint_order: int = 0,
 ) -> Any:
     """Convert a Surface mobject to VTK PolyData.
 
@@ -523,6 +543,9 @@ def surface_to_vtk_polydata(
         The range of the v parameter. If None, uses surface's default.
     resolution : tuple[int, int]
         The number of points in (u, v) directions.
+    paint_order : int
+        The place of the surface in the order of painting. All its faces share it,
+        because they are sorted by how far away they are, not by this order.
 
     Returns
     -------
@@ -576,7 +599,11 @@ def surface_to_vtk_polydata(
             all_points[patch_points], all_normals[patch_points]
         )
     return _make_polydata(
-        all_points, np.concatenate(colors), triangles, normals=all_normals
+        all_points,
+        np.concatenate(colors),
+        triangles,
+        normals=all_normals,
+        paint_order=paint_order,
     )
 
 
@@ -610,18 +637,23 @@ def mobject_to_vtk_polydata(mobj: Mobject, outlines: str | None = None) -> Any:
     outlines = outlines or config.vtk_outlines
     parts: list[Any] = []
     pieces: list[_Piece] = []
+    painted = 0  # How many pieces are in the parts so far.
 
     def finish_pieces() -> None:
         # Flat shapes that follow each other become one part, in a single step.
+        nonlocal painted
         if pieces:
-            parts.append(_pieces_to_polydata(pieces))
+            parts.append(_pieces_to_polydata(pieces, painted))
+            painted += len(pieces)
             pieces.clear()
 
     def collect(member: Mobject) -> None:
+        nonlocal painted
         if isinstance(member, Surface):
             # A Surface converts its own faces.
             finish_pieces()
-            parts.append(surface_to_vtk_polydata(member))
+            parts.append(surface_to_vtk_polydata(member, paint_order=painted))
+            painted += 1
             return
         if isinstance(member, AbstractImageMobject):
             logger.warning("VTK export does not support images. Leaving one out.")
@@ -630,7 +662,8 @@ def mobject_to_vtk_polydata(mobj: Mobject, outlines: str | None = None) -> Any:
                 pieces.extend(_flat_shape_pieces(member, outlines))
             elif isinstance(member, PMobject):
                 finish_pieces()
-                parts.append(_point_cloud_to_vtk_polydata(member))
+                parts.append(_point_cloud_to_vtk_polydata(member, painted))
+                painted += 1
         for submobject in member.submobjects:
             collect(submobject)
 

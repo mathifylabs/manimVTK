@@ -175,6 +175,10 @@ async function start() {
     resetView: viewer.resetView,
     setCamera: viewer.setCamera,
     isFollowingCamera: viewer.isFollowingCamera,
+    close: () => {
+      setPlaying(false);
+      viewer.close();
+    },
   };
 }
 

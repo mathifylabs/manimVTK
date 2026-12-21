@@ -117,7 +117,25 @@ def _larger_points(polydata):
     return result
 
 
+def _no_paint_order(polydata):
+    result = _copy(polydata)
+    result.GetPointData().RemoveArray("PaintOrder")
+    return result
+
+
+def _paint_backwards(polydata):
+    result = _copy(polydata)
+    order = result.GetPointData().GetArray("PaintOrder")
+    if order is not None:
+        last = int(order.GetRange()[1])
+        for i in range(order.GetNumberOfTuples()):
+            order.SetValue(i, last - int(order.GetValue(i)))
+    return result
+
+
 EXPORT = {
+    "paint order lost": _no_paint_order,
+    "paint order backwards": _paint_backwards,
     "point sizes lost": _no_point_sizes,
     "points twice as large": _larger_points,
     "all points at the origin": _move_points(lambda x, y, z: (0, 0, 0)),
@@ -422,6 +440,7 @@ PAGE = {
     "page: outlines four times thinner": _array_times("LineWidth", 0.25),
     "page: outlines twice as thick": _array_times("LineWidth", 2),
     "page: points half as large": _array_times("PointSize", 0.5),
+    "page: paint order lost": _array_times("PaintOrder", 0),
     "page: camera looks straight down": _each_state(_look_down),
     "page: zoom lost": _each_state(_lose_zoom),
     "page: pins and labels not marked": _each_state(_all_in_world),

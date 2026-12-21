@@ -98,6 +98,8 @@ Choose how the outlines of shapes are exported:
 
 In ParaView, you can turn lines into tubes with the **Tube** filter: set **Vary Radius** to *By Absolute Scalar* and use an array with half of `LineWidth`.
 
+A tube is a solid object. Half of it rises out of the plane of its shape, so it shows in front of a flat shape that Manim paints over the outline. Manim's picture and an export with `lines` do not have this, because their outlines are flat. Use `tubes` for viewers that cannot draw thick lines, and `lines` for the web page.
+
 ## File Formats
 
 ### VTK PolyData (.vtp)
@@ -200,6 +202,14 @@ Images are not exported. The `exponential_projection` option of the 3D camera is
 Manim paints each point of a point cloud (a `PMobject`) as a square of `stroke_width` pixels of the video. A larger video therefore has smaller points, and so does a camera that shows more of the scene. Every `.vtp` file has a point array `PointSize` with the side of that square in scene units, for the size of video that the command was run with and for the camera of that moment. It is 0 for points that are corners of faces and lines.
 
 The web page draws the points as squares of that size. Other viewers draw them one pixel large unless you tell them to use this data. In ParaView, set **Point Size**, or use the **Glyph** filter scaled by `PointSize`.
+
+### Order of painting
+
+Manim paints the pieces of a scene one over the other: the outline behind a shape, then its inside, then its outline, then the next shape. In a 3D file, pieces in the same plane are equally far from the viewer, so a viewer cannot know which one to show, and they flicker when the scene is turned.
+
+Every `.vtp` file has a point array `PaintOrder` with a whole number for every piece. Where two pieces of a file lie over each other in the same plane, the one with the higher number is the one that Manim shows. All points of a piece have its number. A 3D surface has one number for all its faces, and so does a point cloud. Between files, the order is that of `objects` in `scene.json`.
+
+The web page draws each piece slightly nearer than the one before it, by an amount too small to see. Other viewers ignore this data unless you tell them to use it.
 
 ### Shading
 
