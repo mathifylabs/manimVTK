@@ -9,6 +9,21 @@ The page that ManimVTK writes next to its exports. It shows `scene.json` and
 - `src/page.js` and `src/page.html` are the page: where the data comes from, the
   controls, and the messages.
 
+## Using it on another page
+
+```js
+import { open } from './viewer.js';
+
+const viewer = await open(element, { data, load });
+viewer.showFrame(10);
+viewer.close();
+```
+
+`data` is the content of `scene.json` or `animation.json`, and `load(file)` returns the
+bytes of one `.vtp` file. `close()` removes the picture from the page and gives back the
+listeners and the 3D drawing context of the viewer. Browsers allow only a few such
+contexts at once, so close a viewer before you open many others.
+
 ## Building
 
 ```bash

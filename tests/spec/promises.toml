@@ -206,11 +206,20 @@ title = "Points as large as in the video"
 promise = "On the page, the points of a point cloud are squares as large as in Manim's video, from the front and from the side, near and far. Zooming in makes them larger."
 known_broken = []
 
-[]
+[VIEWER-10]
+title = "Painted in order from every side"
+promise = "On the page, shapes that lie in the same plane cover each other as in Manim's video, also the shapes inside one group, and they keep doing so from every side when the scene is turned. Nothing flickers."
+known_broken = []
 
-[]
+[VIEWER-11]
+title = "Solid stays solid"
+promise = "On the page, a solid shape has the colors of Manim's video, whether or not its object also has see-through shapes. A see-through shape over a solid one tints it as in the video."
+known_broken = []
 
-[]
+[VIEWER-12]
+title = "Can be closed"
+promise = "A viewer can be closed. It then gives back its picture in the page, its listeners and its 3D drawing context, and calling it afterwards does nothing."
+known_broken = []
 
 [SHADE-1]
 title = "Knows how surfaces face"
@@ -332,6 +341,7 @@ must_catch = [
     "page: points half as large",
     "paint order lost",
     "paint order backwards",
+    "page: paint order lost",
     "vtk-only still draws",
     "vtk-only still writes a video",
     "vtk-only leaves out pauses",

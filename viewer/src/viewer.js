@@ -21,6 +21,9 @@ import Points from '@kitware/vtk.js/Common/Core/Points';
 
 const SUPPORTED_VERSION = 1;
 
+// The array of a file that says in which order Manim paints the pieces of an object.
+const PAINT_ORDER = 'PaintOrder';
+
 /** An error whose message is meant for the person looking at the page. */
 export class ViewerError extends Error {}
 
@@ -143,10 +146,18 @@ function planeOf(p, start, count) {
   return normal;
 }
 
+/** Says whether a point of an object is solid, which is to say not see-through. */
+function solidPoints(polydata) {
+  const colors = polydata.getPointData().getArrayByName('Colors');
+  if (!colors || colors.getNumberOfComponents() < 4) return () => true;
+  const c = colors.getData();
+  return (point) => c[4 * point + 3] === 255;
+}
+
 /**
  * Take the outlines out of an object. Returns the object without them, and what is
- * needed to draw them as ribbons: one set for the outlines that are painted over the
- * inside of their shape, and one for those behind it (`under`).
+ * needed to draw them as ribbons: one set for the solid outlines and one for those
+ * that are see-through.
  */
 function splitOutlines(polydata) {
   const widths = polydata.getPointData().getArrayByName('LineWidth');
@@ -155,58 +166,67 @@ function splitOutlines(polydata) {
   const p = polydata.getPoints().getData();
   const w = widths.getData();
   const colors = polydata.getPointData().getArrayByName('Colors');
+  const order = polydata.getPointData().getArrayByName(PAINT_ORDER).getData();
+  const isSolid = solidPoints(polydata);
 
-  const runs = [];
-  let total = 0;
+  const solid = [];
+  const glass = [];
   for (let at = 0; at < lines.length; at += lines[at] + 1) {
     const count = lines[at];
     if (count >= 2 && w[lines[at + 1]] > 0) {
-      runs.push({ from: at + 1, start: total, count });
-      total += count;
+      let all = true;
+      for (let i = 1; i <= count && all; i += 1) all = isSolid(lines[at + i]);
+      (all ? solid : glass).push({ from: at + 1, start: 0, count });
     }
   }
   const rest = PolyData.newInstance();
   rest.shallowCopy(polydata);
   rest.setLines(CellArray.newInstance());
-  if (!total) return { rest, outlines: [] };
-
-  // Manim can paint an outline behind the inside of its shape, as a dark edge around
-  // letters. A file has the parts of a shape in the order in which they are painted, so
-  // such an outline comes right before an inside that starts at the same point.
-  const polys = polydata.getPolys() ? polydata.getPolys().getData() : [];
-  const kind = new Uint8Array(p.length / 3); // 1 for points of lines, 2 for insides.
-  for (let at = 0; at < lines.length; at += lines[at] + 1) {
-    for (let i = 1; i <= lines[at]; i += 1) kind[lines[at + i]] = 1;
-  }
-  for (let at = 0; at < polys.length; at += polys[at] + 1) {
-    for (let i = 1; i <= polys[at]; i += 1) kind[polys[at + i]] = 2;
-  }
-  const insides = new Map();
-  function isBehind(run) {
-    const first = lines[run.from];
-    let next = lines[run.from + run.count - 1] + 1;
-    while (kind[next] === 1) next += 1;
-    if (kind[next] !== 2) return false;
-    if (!insides.has(next)) {
-      const corners = new Set();
-      for (let i = next; kind[i] === 2; i += 1) {
-        corners.add(`${p[3 * i]},${p[3 * i + 1]},${p[3 * i + 2]}`);
-      }
-      insides.set(next, corners);
-    }
-    return insides.get(next).has(`${p[3 * first]},${p[3 * first + 1]},${p[3 * first + 2]}`);
-  }
-  const behind = runs.filter(isBehind);
-  const over = runs.filter((run) => !behind.includes(run));
   const outlines = [];
-  for (const [some, under] of [[over, false], [behind, true]]) {
-    if (some.length) outlines.push({ ...gatherOutlines(some, lines, p, w, colors), under });
+  for (const [runs, opaque] of [[solid, true], [glass, false]]) {
+    if (runs.length) {
+      outlines.push({ ...gatherOutlines(runs, lines, p, w, colors, order), solid: opaque });
+    }
   }
   return { rest, outlines };
 }
 
+/**
+ * Split an object into its solid faces and points and its see-through ones. vtk.js
+ * draws an object that is see-through anywhere as see-through everywhere, which makes
+ * its solid parts dim. Returns each part with whether it is solid.
+ */
+function splitSolid(polydata) {
+  const isSolid = solidPoints(polydata);
+  const cells = { Verts: [[], []], Polys: [[], []] };
+  for (const kind of Object.keys(cells)) {
+    const array = polydata[`get${kind}`]();
+    const data = array ? array.getData() : [];
+    for (let at = 0; at < data.length; at += data[at] + 1) {
+      let all = true;
+      for (let i = 1; i <= data[at] && all; i += 1) all = isSolid(data[at + i]);
+      const into = cells[kind][all ? 0 : 1];
+      for (let i = 0; i <= data[at]; i += 1) into.push(data[at + i]);
+    }
+  }
+  const parts = [];
+  for (const which of [0, 1]) {
+    if (cells.Verts[which].length || cells.Polys[which].length) {
+      const part = PolyData.newInstance();
+      part.shallowCopy(polydata);
+      for (const kind of Object.keys(cells)) {
+        const array = CellArray.newInstance();
+        array.setData(Uint32Array.from(cells[kind][which]));
+        part[`set${kind}`](array);
+      }
+      parts.push([part, which === 0]);
+    }
+  }
+  return parts;
+}
+
 /** Copy what a ribbon needs to know about some lines of an object. */
-function gatherOutlines(runs, lines, p, w, colors) {
+function gatherOutlines(runs, lines, p, w, colors, order) {
   let total = 0;
   for (const run of runs) {
     run.start = total;
@@ -216,6 +236,7 @@ function gatherOutlines(runs, lines, p, w, colors) {
   const half = new Float32Array(total);
   const normals = new Float32Array(3 * total);
   const rgba = new Uint8Array(8 * total).fill(255);
+  const painted = new Float32Array(2 * total);
   const triangles = [];
   for (const run of runs) {
     for (let i = 0; i < run.count; i += 1) {
@@ -223,6 +244,8 @@ function gatherOutlines(runs, lines, p, w, colors) {
       const to = run.start + i;
       for (let k = 0; k < 3; k += 1) centers[3 * to + k] = p[3 * from + k];
       half[to] = w[from] / 2;
+      painted[2 * to] = order[from];
+      painted[2 * to + 1] = order[from];
       if (colors) {
         const c = colors.getData();
         const n = colors.getNumberOfComponents();
@@ -250,7 +273,7 @@ function gatherOutlines(runs, lines, p, w, colors) {
     }
     run.closed = run.count > 3 && gap <= 1e-6 * size;
   }
-  return { runs, centers, half, normals, rgba, triangles, total };
+  return { runs, centers, half, normals, rgba, painted, triangles, total };
 }
 
 /** A ribbon for the outlines of one object, before it is laid out for a camera. */
@@ -265,6 +288,9 @@ function newRibbon(outlines) {
   polydata.setPolys(polys);
   polydata.getPointData().setScalars(
     DataArray.newInstance({ name: 'Colors', values: outlines.rgba, numberOfComponents: 4 })
+  );
+  polydata.getPointData().addArray(
+    DataArray.newInstance({ name: PAINT_ORDER, values: outlines.painted, numberOfComponents: 1 })
   );
   return { outlines, polydata, positions, laidOutFor: '' };
 }
@@ -381,6 +407,55 @@ function pointSizeOf(polydata) {
   return sizes ? sizes.getRange()[1] : 0;
 }
 
+// Painting in order
+//
+// Manim paints the pieces of a scene one over the other. In 3D, pieces in the same plane
+// are equally far away, so which one shows would be decided by rounding, and they
+// flicker. So each piece is drawn a tiny bit nearer than the one painted before it. The
+// step is too small to see, and it grows with the slope of the plane, as rounding does.
+const PAINT_STEP = '0.000004';
+const PAINT_SLOPE = '0.03';
+const PAINT_SHADERS = [
+  ['Vertex', '//VTK::PositionVC::Dec', [
+    '//VTK::PositionVC::Dec',
+    `attribute float ${PAINT_ORDER}MC;`,
+    'varying float paintOrderVC;',
+  ]],
+  ['Vertex', '//VTK::PositionVC::Impl', [
+    '//VTK::PositionVC::Impl',
+    `paintOrderVC = ${PAINT_ORDER}MC;`,
+  ]],
+  ['Fragment', '//VTK::Coincident::Dec', [
+    '//VTK::Coincident::Dec',
+    'varying float paintOrderVC;',
+    'uniform float paintBase;',
+  ]],
+  ['Fragment', '//VTK::UniformFlow::Impl', [
+    '//VTK::UniformFlow::Impl',
+    'float paintSlope = length(vec2(dFdx(gl_FragCoord.z), dFdy(gl_FragCoord.z)));',
+  ]],
+  ['Fragment', '//VTK::Depth::Impl', [
+    'gl_FragDepth = gl_FragCoord.z',
+    `  - (paintBase + paintOrderVC) * (${PAINT_STEP} + ${PAINT_SLOPE} * paintSlope);`,
+  ]],
+].map(([shaderType, originalValue, lines]) => ({
+  shaderType,
+  originalValue,
+  replaceFirst: true,
+  replacementValue: lines.join('\n'),
+  replaceAll: false,
+}));
+
+/** Give an object a paint order if its file has none: all of it is one piece. */
+function withPaintOrder(polydata) {
+  const pointData = polydata.getPointData();
+  if (!pointData.getArrayByName(PAINT_ORDER)) {
+    const values = new Float32Array(polydata.getPoints().getNumberOfPoints());
+    pointData.addArray(DataArray.newInstance({ name: PAINT_ORDER, values, numberOfComponents: 1 }));
+  }
+  return polydata;
+}
+
 export async function open(container, { data, load }) {
   const animation = asAnimation(data);
 
@@ -421,8 +496,15 @@ export async function open(container, { data, load }) {
       try {
         const reader = XMLPolyDataReader.newInstance();
         reader.parseAsArrayBuffer(bytes);
-        const read = reader.getOutputData(0);
-        loaded.set(file, { ...splitOutlines(read), pointSize: pointSizeOf(read) });
+        const read = withPaintOrder(reader.getOutputData(0));
+        const { rest, outlines } = splitOutlines(read);
+        loaded.set(file, {
+          parts: splitSolid(rest),
+          outlines,
+          pointSize: pointSizeOf(read),
+          // How many places in the order of painting the object takes up.
+          pieces: read.getPointData().getArrayByName(PAINT_ORDER).getRange()[1] + 1,
+        });
       } catch (error) {
         throw new ViewerError(`${file} is not a valid VTK file.`);
       }
@@ -484,12 +566,28 @@ export async function open(container, { data, load }) {
   // Actors are made once and then only shown or hidden. Making them again for every
   // frame is far too slow to play an animation.
   const drawn = new Map();
-  function newActor(polydata, renderer) {
+  const painting = new Map();
+  function newActor(polydata, renderer, solid) {
     const mapper = Mapper.newInstance();
     mapper.setInputData(polydata);
-    mapper.setResolveCoincidentTopologyToPolygonOffset();
+    // `first` is the place of the first piece of the object among all pieces of a frame.
+    const paint = { first: 0 };
+    mapper.setCustomShaderAttributes([PAINT_ORDER]);
+    mapper.getViewSpecificProperties().OpenGL = { ShaderReplacements: PAINT_SHADERS };
+    mapper.getViewSpecificProperties().ShadersCallbacks = [
+      {
+        userData: paint,
+        callback: (userData, cellBO) => {
+          const program = cellBO.getProgram();
+          if (program.isUniformUsed('paintBase')) program.setUniformf('paintBase', userData.first);
+        },
+      },
+    ];
     const actor = Actor.newInstance();
     actor.setMapper(mapper);
+    actor.setForceOpaque(solid);
+    actor.setForceTranslucent(!solid);
+    painting.set(actor, paint);
     // Shading is already in the colors, by Manim's rule. vtk.js adds none of its own.
     actor.getProperty().setLighting(false);
     renderer.addActor(actor);
@@ -500,15 +598,18 @@ export async function open(container, { data, load }) {
     const lit = light ? light.position.join(',') : '';
     const key = `${item.space === 'screen'}|${copy}|${lit}|${item.file}`;
     if (!drawn.has(key)) {
-      const { rest, outlines, pointSize } = loaded.get(item.file);
+      const { parts, outlines, pointSize, pieces } = loaded.get(item.file);
       const renderer = item.space === 'screen' ? screen : world;
-      const made = { actors: [], ribbons: [], pointSize };
-      // Each actor with how far in front of the inside of the object it is drawn.
-      made.actors.push([newActor(light ? shade(rest, light.position) : rest, renderer), 0]);
+      const made = { actors: [], bodies: [], ribbons: [], pointSize, pieces };
+      for (const [part, solid] of parts) {
+        const shaded = light ? shade(part, light.position) : part;
+        made.bodies.push(newActor(shaded, renderer, solid));
+      }
+      made.actors.push(...made.bodies);
       for (const some of outlines) {
         const ribbon = newRibbon(some);
         made.ribbons.push(ribbon);
-        made.actors.push([newActor(ribbon.polydata, renderer), some.under ? -1 : 2]);
+        made.actors.push(newActor(ribbon.polydata, renderer, some.solid));
       }
       drawn.set(key, made);
     }
@@ -580,35 +681,35 @@ export async function open(container, { data, load }) {
     shown = index;
     world.setBackground(state.background);
     for (const made of drawn.values()) {
-      for (const [actor] of made.actors) actor.setVisibility(false);
+      for (const actor of made.actors) actor.setVisibility(false);
     }
     labels = [];
     ribbons = [];
     clouds = [];
     const copies = new Map();
-    state.objects.forEach((item, order) => {
+    // Manim paints later objects over earlier ones.
+    let painted = 0;
+    state.objects.forEach((item) => {
       // The same file can be in a frame more than once.
       const copy = copies.get(item.file) || 0;
       copies.set(item.file, copy + 1);
       const made = drawnFor(item, copy, state.light);
       for (const ribbon of made.ribbons) ribbons.push([ribbon, item.space === 'world']);
       if (made.pointSize > 0) {
-        clouds.push([made.actors[0][0], made.pointSize, item.space === 'world']);
+        for (const body of made.bodies) {
+          clouds.push([body, made.pointSize, item.space === 'world']);
+        }
       }
-      for (const [actor, over] of made.actors) {
+      for (const actor of made.actors) {
         actor.setVisibility(true);
-        // Manim draws later objects over earlier ones, and the outline of a shape over
-        // its inside. Without this, flat shapes in the same plane would flicker.
-        const mapper = actor.getMapper();
-        mapper.setRelativeCoincidentTopologyPolygonOffsetParameters(0, -4 * order - over);
-        mapper.setRelativeCoincidentTopologyLineOffsetParameters(0, -4 * order - 2);
-        mapper.setRelativeCoincidentTopologyPointOffsetParameters(0, -4 * order - 2);
+        painting.get(actor).first = painted;
         if (item.space === 'billboard') {
           labels.push([actor, item.center]);
         } else {
           actor.setUserMatrix([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
         }
       }
+      painted += made.pieces;
     });
     if (following) applyCamera(state);
     const flat = screen.getActiveCamera();
@@ -625,7 +726,7 @@ export async function open(container, { data, load }) {
     renderWindow.render();
   }
 
-  camera.onModified(() => {
+  const watchingCamera = camera.onModified(() => {
     faceLabels();
     layOutRibbons();
   });
@@ -635,6 +736,7 @@ export async function open(container, { data, load }) {
   container.addEventListener('pointerdown', takeOver, { capture: true });
   container.addEventListener('wheel', takeOver, { capture: true, passive: true });
 
+  let closed = false;
   window3d.resize();
   showFrame(0);
 
@@ -645,11 +747,13 @@ export async function open(container, { data, load }) {
     frame: () => shown,
     time: () => animation.frames[shown].time,
     showFrame(index) {
+      if (closed) return;
       const last = animation.frames.length - 1;
       showFrame(Math.min(Math.max(Math.round(index), 0), last));
     },
     /** Look from another camera, given as in scene.json. The view is then not followed. */
     setCamera(description) {
+      if (closed) return;
       follow(false);
       applyCamera({ camera: description });
       faceLabels();
@@ -659,6 +763,7 @@ export async function open(container, { data, load }) {
     },
     /** Go back to the camera of the animation. */
     resetView() {
+      if (closed) return;
       follow(true);
       showFrame(shown);
     },
@@ -668,10 +773,32 @@ export async function open(container, { data, load }) {
       onFollowing = callback;
     },
     resize() {
+      if (closed) return;
       window3d.resize();
       layOutRibbons();
       renderWindow.render();
     },
     aspectRatio: first.frame[0] / first.frame[1],
+    /**
+     * Stop showing the scene and give back what the viewer took: its listeners, its
+     * picture in the page and its 3D drawing context. After that the viewer does nothing.
+     */
+    close() {
+      if (closed) return;
+      closed = true;
+      container.removeEventListener('pointerdown', takeOver, { capture: true });
+      container.removeEventListener('wheel', takeOver, { capture: true });
+      watchingCamera.unsubscribe();
+      const context = window3d.getApiSpecificRenderWindow().get3DContext();
+      const canvas = window3d.getApiSpecificRenderWindow().getCanvas();
+      window3d.delete();
+      // Browsers allow only a few 3D contexts at once, and free one late by themselves.
+      const lose = context && context.getExtension('WEBGL_lose_context');
+      if (lose) lose.loseContext();
+      if (canvas) canvas.remove();
+      drawn.clear();
+      painting.clear();
+      loaded.clear();
+    },
   };
 }

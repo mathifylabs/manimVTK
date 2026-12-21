@@ -34,6 +34,7 @@ from manimvtk import (
     Star,
     Text,
     ThreeDScene,
+    VGroup,
     config,
 )
 from manimvtk.vtk import VTKExporter
@@ -630,6 +631,197 @@ def test_points_stay_large_from_the_side(browsers, export_page, engine):
         high, wide, closer = measure()
         assert closer / square > 1.15, "nothing got larger"
         assert high == pytest.approx(manim * closer / square, abs=2)
+
+
+# VIEWER-10: painted in order from every side
+
+
+class Layers(Scene):
+    """Shapes in one plane that lie over each other, inside one group and after it."""
+
+    def construct(self):
+        box = Rectangle(width=6, height=3, fill_color=BLUE, fill_opacity=1)
+        box.set_stroke(WHITE, width=12)
+        label = Text("Lo", color=YELLOW, font_size=260)
+        disc = Circle(1.3, fill_color=RED, fill_opacity=1, stroke_width=0)
+        self.add(VGroup(box, label, disc.move_to(3 * RIGHT + 1.5 * DOWN)).shift(LEFT))
+        later = Square(1.6, fill_color=GREEN, fill_opacity=1, stroke_width=0)
+        self.add(later.set_stroke(WHITE, width=12).move_to(2.8 * RIGHT + 2 * DOWN))
+
+
+def plain_spots(picture, margin=4, step=3):
+    """Places of a head-on picture well inside an area of one color, in scene units."""
+    spots, colors = [], []
+    for row in range(margin, HEIGHT - margin, step):
+        for col in range(margin, WIDTH - margin, step):
+            around = picture[
+                row - margin : row + margin + 1, col - margin : col + margin + 1
+            ]
+            if np.ptp(around.reshape(-1, 3), axis=0).max() < 12 and around.max() > 40:
+                spots.append(
+                    [(col - WIDTH / 2) / PIXELS, (HEIGHT / 2 - row) / PIXELS, 0]
+                )
+                colors.append(picture[row, col])
+    return np.array(spots), np.array(colors, dtype=int)
+
+
+def share_that_shows(picture, view, spots, colors):
+    """How many of the spots of a flat scene have their color in a turned picture."""
+    seen = oracles.project(view, spots)
+    cols = np.rint(WIDTH / 2 * (1 + seen[:, 0])).astype(int)
+    rows = np.rint(HEIGHT / 2 * (1 - seen[:, 1])).astype(int)
+    inside = (cols >= 0) & (cols < WIDTH) & (rows >= 0) & (rows < HEIGHT)
+    assert inside.mean() > 0.9, "most of the scene is outside the picture"
+    shown = picture[rows[inside], cols[inside]].astype(int)
+    return (np.abs(shown - colors[inside]).max(axis=1) < 60).mean()
+
+
+def turned_cameras(camera):
+    """Cameras that look at a flat scene from the side, from below and from behind."""
+    away = np.linalg.norm(np.subtract(camera["position"], camera["focalPoint"]))
+    focus = np.array(camera["focalPoint"])
+    slanted = np.array([0.5, -0.6, 0.62]) / np.linalg.norm([0.5, -0.6, 0.62])
+    return {
+        "from above": from_the_side(camera, np.radians(55)),
+        "from below": from_the_side(camera, np.radians(-55)),
+        "from a corner": {
+            **camera,
+            "position": list(focus + away * slanted),
+            "viewUp": [0, 0, 1],
+        },
+        "from behind": from_the_side(camera, np.radians(140)),
+    }
+
+
+@pytest.mark.promise("VIEWER-10")
+@every_engine
+def test_shapes_in_a_plane_cover_each_other_from_every_side(
+    browsers, export_page, engine
+):
+    scene, _, page = export_page(Layers)
+    view = json.loads((page.parent / "scene.json").read_text())
+    # Manim's picture says which shape shows at every place of the plane.
+    front = last_frame(scene)
+    spots, colors = plain_spots(front)
+    assert len({tuple(c) for c in colors}) >= 4, "the scene has too few colors"
+    with browsers.open(engine, page.as_uri()) as opened:
+        compare(front, opened.picture(), f"page Layers {engine}", 0.97, 10)
+        for name, camera in turned_cameras(view["camera"]).items():
+            opened.call(f"setCamera({json.dumps(camera)})")
+            share = share_that_shows(
+                opened.picture(), {**view, "camera": camera}, spots, colors
+            )
+            assert share > 0.985, (
+                f"{name}, {100 * (1 - share):.1f}% of the scene shows the wrong shape"
+            )
+
+
+# VIEWER-11: solid stays solid
+
+
+class Glass(Scene):
+    """Solid and see-through shapes in one group, in both orders, and a solid one alone."""
+
+    def construct(self):
+        glass = Circle(1.6, fill_color=BLUE, fill_opacity=0.3, stroke_width=0)
+        solid = Square(1.2, fill_color=WHITE, fill_opacity=1, stroke_width=0)
+        self.add(VGroup(glass, solid).shift(4 * LEFT))
+        under = Square(1.2, fill_color=WHITE, fill_opacity=1, stroke_width=0)
+        tint = Circle(1.6, fill_color=RED, fill_opacity=0.5, stroke_width=0)
+        self.add(VGroup(under, tint))
+        self.add(
+            Square(1.2, fill_color=WHITE, fill_opacity=1, stroke_width=0).shift(
+                4 * RIGHT
+            )
+        )
+
+
+@pytest.mark.promise("VIEWER-11")
+@every_engine
+def test_solid_shapes_keep_their_color_next_to_see_through_ones(
+    browsers, export_page, engine
+):
+    scene, _, page = export_page(Glass)
+    view = json.loads((page.parent / "scene.json").read_text())
+    front = last_frame(scene)
+    spots = {
+        "the solid square on the glass": [-4, 0, 0],
+        "the glass": [-4, 1.2, 0],
+        "the solid square under the glass": [0, 0, 0],
+        "the glass next to the square": [0, 1.2, 0],
+        "the solid square alone": [4, 0, 0],
+    }
+    places = np.array(list(spots.values()), dtype=float)
+    with browsers.open(engine, page.as_uri()) as opened:
+        cameras = {"from the front": view["camera"]}
+        cameras["from the side"] = from_the_side(view["camera"], np.radians(50))
+        for side, camera in cameras.items():
+            opened.call(f"setCamera({json.dumps(camera)})")
+            picture = opened.picture()
+            seen = oracles.project({**view, "camera": camera}, places)
+            for (name, (x, y, _)), (sx, sy) in zip(spots.items(), seen):
+                # Manim's picture from the front says what color each shape has.
+                wanted = front[
+                    round(HEIGHT / 2 - y * PIXELS), round(WIDTH / 2 + x * PIXELS)
+                ]
+                shown = picture[
+                    round(HEIGHT / 2 * (1 - sy)), round(WIDTH / 2 * (1 + sx))
+                ]
+                np.testing.assert_allclose(
+                    shown, wanted, atol=14, err_msg=f"{name} {side}"
+                )
+
+
+# VIEWER-12: can be closed
+
+COUNT_LISTENERS = """
+window.listeners = new Map();
+for (const [name, step] of [['addEventListener', 1], ['removeEventListener', -1]]) {
+  const real = EventTarget.prototype[name];
+  EventTarget.prototype[name] = function (type, ...rest) {
+    if (this instanceof Element && this.closest('#view')) {
+      window.listeners.set(type, (window.listeners.get(type) || 0) + step);
+    }
+    return real.call(this, type, ...rest);
+  };
+}
+"""
+
+
+@pytest.mark.promise("VIEWER-12")
+@every_engine
+def test_closing_gives_everything_back(browsers, export_page, engine):
+    _, _, page = export_page(ANIMATIONS["Shapes"], animated=True)
+    with browsers.open(engine, page.as_uri(), before=COUNT_LISTENERS) as opened:
+        assert_shows_a_scene(opened)
+        listening = opened.page.evaluate(
+            "[...window.listeners.values()].some(n => n > 0)"
+        )
+        assert listening, "the check does not see the listeners of the viewer"
+        opened.page.evaluate(
+            "window.context = document.querySelector('#view canvas').getContext('webgl2')"
+        )
+        opened.page.click("#play")
+        opened.page.evaluate("window.manimvtkViewer.close()")
+        opened.page.wait_for_timeout(200)
+
+        left = opened.page.evaluate(
+            "[...window.listeners].filter(([, n]) => n !== 0).map(([type]) => type)"
+        )
+        assert not left, f"it still listens to {left}"
+        assert opened.page.locator("#view canvas").count() == 0, "its picture is left"
+        assert opened.page.evaluate("window.context.isContextLost()"), (
+            "it keeps its 3D drawing context"
+        )
+
+        # Whatever happens next, a closed viewer does nothing and does not fail.
+        opened.page.evaluate(
+            "window.manimvtkViewer.close(); window.manimvtkViewer.showFrame(1);"
+            "window.manimvtkViewer.resetView(); window.dispatchEvent(new Event('resize'))"
+        )
+        opened.drag(80, 40)
+        opened.page.wait_for_timeout(200)
+        assert not opened.errors, opened.errors
 
 
 # VIEWER-5: every browser, and phones
