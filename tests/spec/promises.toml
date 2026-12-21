@@ -156,6 +156,11 @@ title = "Says how large points are"
 promise = "An export says how large each point of a point cloud is: the side of the square that Manim paints for it in the video of the same command, in scene units."
 known_broken = []
 
+[FILE-5]
+title = "Says the order of painting"
+promise = "An export says in which order Manim paints the pieces of each object: every fill and every outline has a number, and where two of them lie over each other in the same plane, the one with the higher number is the one that shows in Manim's video."
+known_broken = []
+
 [VIEWER-1]
 title = "Opens by double-click"
 promise = "The exported page shows the scene when it is opened as a file: no server, no internet, no setup."
@@ -200,6 +205,12 @@ known_broken = []
 title = "Points as large as in the video"
 promise = "On the page, the points of a point cloud are squares as large as in Manim's video, from the front and from the side, near and far. Zooming in makes them larger."
 known_broken = []
+
+[]
+
+[]
+
+[]
 
 [SHADE-1]
 title = "Knows how surfaces face"
@@ -319,6 +330,8 @@ must_catch = [
     "point sizes lost",
     "points twice as large",
     "page: points half as large",
+    "paint order lost",
+    "paint order backwards",
     "vtk-only still draws",
     "vtk-only still writes a video",
     "vtk-only leaves out pauses",

@@ -38,6 +38,10 @@ class Sheet:
         self.normals.SetName("Normals")
         self.sizes = vtk.vtkFloatArray()
         self.sizes.SetName("PointSize")
+        # The place of each piece in the order of painting.
+        self.order = vtk.vtkIntArray()
+        self.order.SetName("PaintOrder")
+        self.piece = 0
 
     def _add(self, cells, corners, colors, width=0.0, normals=None, size=0.0):
         first = self.points.GetNumberOfPoints()
@@ -46,6 +50,7 @@ class Sheet:
             self.colors.InsertNextTuple4(*(round(255 * float(c)) for c in color))
             self.widths.InsertNextValue(width)
             self.sizes.InsertNextValue(size)
+            self.order.InsertNextValue(self.piece)
             facing = (0, 0, 0) if normals is None else normals[i]
             self.normals.InsertNextTuple3(*map(float, facing))
         cells.InsertNextCell(len(corners), range(first, first + len(corners)))
@@ -73,6 +78,7 @@ class Sheet:
         result.GetPointData().AddArray(self.widths)
         result.GetPointData().AddArray(self.normals)
         result.GetPointData().AddArray(self.sizes)
+        result.GetPointData().AddArray(self.order)
         return result
 
 
@@ -262,19 +268,25 @@ def reference_polydata(mobject):
     sheet = Sheet()
 
     def visit(part):
+        # Whatever Manim paints in one go is a piece, and the next one goes over it.
         if isinstance(part, Surface):
             add_surface(sheet, part)
+            sheet.piece += 1
             return
         if isinstance(part, PMobject):
             # A square of whole pixels of the video, measured in scene units.
             size = int(part.stroke_width) * seen_height / config.pixel_height
             for dot, color in zip(part.points, part.rgbas):
                 sheet._add(sheet.dots, [dot], [color], size=size)
+            sheet.piece += 1
         elif isinstance(part, VMobject) and len(part.points) >= 4:
             add_outline(sheet, part, background=True)
+            sheet.piece += 1
             if part.get_fill_rgbas()[:, 3].max() > 0:
                 add_fill(sheet, part)
+            sheet.piece += 1
             add_outline(sheet, part, background=False)
+            sheet.piece += 1
         for child in part.submobjects:
             visit(child)
 

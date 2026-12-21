@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 from hypothesis import example, given
 from hypothesis import strategies as st
+from vtkmodules.util.numpy_support import vtk_to_numpy
 
 from manimvtk import (
     RED,
@@ -365,3 +366,99 @@ def test_points_of_a_cloud_say_how_large_they_are(export_scene, width):
     others = [sizes.GetValue(i) for i in range(sizes.GetNumberOfTuples()) if i != point]
     assert others, "the square is missing"
     assert max(others) == 0, "corners of lines are not points of a cloud"
+
+
+# FILE-5: says the order of painting
+
+
+def overlapping():
+    """Shapes of one group that lie over each other, each piece in a color of its own."""
+    red = Square(3, fill_color="#FF0000", fill_opacity=1, stroke_color="#FFFFFF")
+    green = Circle(1.5, fill_color="#00FF00", fill_opacity=1, stroke_width=0)
+    blue = Square(2, fill_color="#0000FF", fill_opacity=1, stroke_width=0)
+    blue.set_stroke("#FFFF00", width=40, background=True)
+    return Group(
+        red.set_stroke(width=30),
+        green.shift(1.5 * RIGHT),
+        blue.shift(1.5 * RIGHT + 1.5 * UP),
+    )
+
+
+def pieces_at(data, spot):
+    """The paint order and the color of every piece of a file that covers a spot."""
+    points = vtk_to_numpy(data.GetPoints().GetData())[:, :2]
+    colors = vtk_to_numpy(data.GetPointData().GetScalars())[:, :3]
+    order = vtk_to_numpy(data.GetPointData().GetArray("PaintOrder"))
+    widths = vtk_to_numpy(data.GetPointData().GetArray("LineWidth"))
+    found = []
+    for cells, is_line in ((data.GetPolys(), False), (data.GetLines(), True)):
+        starts = vtk_to_numpy(cells.GetOffsetsArray())
+        ids = vtk_to_numpy(cells.GetConnectivityArray())
+        for cell in (ids[a:b] for a, b in zip(starts, starts[1:])):
+            assert len(set(order[cell])) == 1, "a piece has more than one number"
+            if is_line:
+                a, b = points[cell][:-1], points[cell][1:]
+                along = np.clip(
+                    ((spot - a) * (b - a)).sum(axis=1)
+                    / np.maximum(((b - a) ** 2).sum(axis=1), 1e-12),
+                    0,
+                    1,
+                )
+                away = np.linalg.norm(a + along[:, None] * (b - a) - spot, axis=1)
+                covers = away.min() < widths[cell[0]] / 2
+            else:
+                a, b, c = points[cell]
+                sides = [
+                    (q[0] - p[0]) * (spot[1] - p[1]) - (q[1] - p[1]) * (spot[0] - p[0])
+                    for p, q in ((a, b), (b, c), (c, a))
+                ]
+                covers = all(s > 0 for s in sides) or all(s < 0 for s in sides)
+            if covers:
+                found.append((int(order[cell[0]]), tuple(colors[cell[0]])))
+    return found
+
+
+@pytest.mark.promise("FILE-5")
+def test_pieces_say_in_which_order_they_are_painted(export_scene):
+    scene, entry = export_scene(scene_with(overlapping))
+    picture = last_frame(scene)
+    data = oracles.read_polydata(entry.parent / oracles.open_scene(entry).files[0])
+    assert data.GetPointData().GetArray("PaintOrder") is not None, (
+        "the order of painting is missing"
+    )
+    # The spots are off the middle lines, where faces of an export can meet.
+    spots = {
+        "the inside of the first square": (-1.03, 0.07),
+        "the outline around its inside": (-1.5, 0.07),
+        "the circle over the square": (1.03, 0.07),
+        "the circle over the outline of the square": (1.5, -0.53),
+        "the second square over the circle": (1.53, 1.23),
+        "the outline behind the second square, over the circle": (1.53, 0.4),
+        "the second square over its own outline": (1.53, 0.6),
+    }
+    for name, (x, y) in spots.items():
+        # Manim's picture is the judge of which piece shows.
+        row, column = (
+            round(HEIGHT / 2 - y * HEIGHT / 8),
+            round(WIDTH / 2 + x * HEIGHT / 8),
+        )
+        shows = picture[row, column]
+        found = pieces_at(data, np.array([x, y]))
+        assert found, f"nothing covers {name}"
+        _, on_top = max(found)
+        np.testing.assert_allclose(on_top, shows, atol=40, err_msg=name)
+
+
+@pytest.mark.promise("FILE-5")
+def test_a_surface_is_one_piece(export_scene):
+    def ball_and_square():
+        return Group(Sphere(radius=1, resolution=6), Square())
+
+    _, entry = export_scene(scene_with(ball_and_square, base=ThreeDScene))
+    data = oracles.read_polydata(entry.parent / oracles.open_scene(entry).files[0])
+    order = vtk_to_numpy(data.GetPointData().GetArray("PaintOrder"))
+    faces = vtk_to_numpy(data.GetPolys().GetConnectivityArray())
+    # Manim sorts the faces of a surface by how far away they are, not by their order.
+    assert len(set(order[faces])) == 1, "the faces of a surface are painted in an order"
+    lines = vtk_to_numpy(data.GetLines().GetConnectivityArray())
+    assert order[lines].min() > order[faces].max(), "the square comes after the ball"
