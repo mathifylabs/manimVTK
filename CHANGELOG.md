@@ -16,7 +16,7 @@
 
 ### Changed files
 
-- Every `.vtp` file has a new point array `PaintOrder`: the place of each fill and outline in the order in which Manim paints them. Nothing that 0.22.0 wrote has moved or changed. The web page needs this array: an export from 0.22.0 or before, shown with the new viewer, has outlines that flicker against their shapes.
+- Every `.vtp` file has a new point array `PaintOrder`: the place of each fill and outline in the order in which Manim paints them. Nothing that 0.22.0 wrote has moved or changed. The web page uses this array. For an export from 0.22.0 or before it works out the order of outlines as before, so such an export looks as it did.
 
 ## 0.22.0
 

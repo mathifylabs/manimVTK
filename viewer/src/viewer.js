@@ -446,13 +446,47 @@ const PAINT_SHADERS = [
   replaceAll: false,
 }));
 
-/** Give an object a paint order if its file has none: all of it is one piece. */
+/**
+ * Give an object a paint order if its file has none, as files from before 0.23 do.
+ *
+ * Such a file has the pieces of a shape in the order in which they are painted. Manim
+ * can paint an outline behind the inside of its shape, as a dark edge around letters:
+ * that outline comes right before an inside that starts at the same point. Every other
+ * outline goes over all insides. This cannot tell the shapes of one object apart.
+ */
 function withPaintOrder(polydata) {
   const pointData = polydata.getPointData();
-  if (!pointData.getArrayByName(PAINT_ORDER)) {
-    const values = new Float32Array(polydata.getPoints().getNumberOfPoints());
-    pointData.addArray(DataArray.newInstance({ name: PAINT_ORDER, values, numberOfComponents: 1 }));
+  if (pointData.getArrayByName(PAINT_ORDER)) return polydata;
+  const p = polydata.getPoints().getData();
+  const values = new Float32Array(p.length / 3).fill(1);
+  const lines = polydata.getLines() ? polydata.getLines().getData() : [];
+  const polys = polydata.getPolys() ? polydata.getPolys().getData() : [];
+  const kind = new Uint8Array(p.length / 3); // 1 for points of lines, 2 for insides.
+  for (let at = 0; at < lines.length; at += lines[at] + 1) {
+    for (let i = 1; i <= lines[at]; i += 1) kind[lines[at + i]] = 1;
   }
+  for (let at = 0; at < polys.length; at += polys[at] + 1) {
+    for (let i = 1; i <= polys[at]; i += 1) kind[polys[at + i]] = 2;
+  }
+  const insides = new Map();
+  for (let at = 0; at < lines.length; at += lines[at] + 1) {
+    const first = lines[at + 1];
+    let next = lines[at + lines[at]] + 1;
+    while (kind[next] === 1) next += 1;
+    let behind = false;
+    if (kind[next] === 2) {
+      if (!insides.has(next)) {
+        const corners = new Set();
+        for (let i = next; kind[i] === 2; i += 1) {
+          corners.add(`${p[3 * i]},${p[3 * i + 1]},${p[3 * i + 2]}`);
+        }
+        insides.set(next, corners);
+      }
+      behind = insides.get(next).has(`${p[3 * first]},${p[3 * first + 1]},${p[3 * first + 2]}`);
+    }
+    for (let i = 1; i <= lines[at]; i += 1) values[lines[at + i]] = behind ? 0 : 2;
+  }
+  pointData.addArray(DataArray.newInstance({ name: PAINT_ORDER, values, numberOfComponents: 1 }));
   return polydata;
 }
 

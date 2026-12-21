@@ -39,7 +39,7 @@ from manimvtk import (
 )
 from manimvtk.vtk import VTKExporter
 
-from . import oracles
+from . import oracles, sabotage
 from .browsers import ENGINES, served
 from .pictures import ANIMATIONS, HEIGHT, SCENES, WIDTH, compare, last_frame
 
@@ -533,6 +533,19 @@ def test_an_outline_behind_its_shape_stays_behind_it(browsers, export_page, engi
     green = painted(picture, GREEN)[:, column(0)].sum()
     assert 6 * PIXELS - green - inside == pytest.approx(0.4 * PIXELS, abs=3)
     compare(last_frame(scene), picture, f"page DarkEdge {engine}", 0.97, 10)
+
+
+@every_engine
+def test_files_without_a_paint_order_keep_outlines_in_place(
+    browsers, export_page, engine
+):
+    """Exports from before 0.23 have no PaintOrder. The page guesses it for outlines."""
+    scene, _, page = export_page(DarkEdge)
+    sabotage.without_paint_order(page)
+    with browsers.open(engine, page.as_uri()) as opened:
+        assert_shows_a_scene(opened)
+        picture = opened.picture()
+    compare(last_frame(scene), picture, f"old file DarkEdge {engine}", 0.97, 10)
 
 
 # VIEWER-9: points as large as in the video

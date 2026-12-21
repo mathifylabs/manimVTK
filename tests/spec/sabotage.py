@@ -396,7 +396,7 @@ def _half_speed(data, states):
 
 
 def _array_times(array, factor):
-    """Scale an array of the files that are packed into a web page."""
+    """Scale an array of the files that are packed into a web page, or take it out."""
 
     def corrupt(page):
         text = page.read_text(encoding="utf-8")
@@ -417,7 +417,9 @@ def _array_times(array, factor):
             widths = data.GetPointData().GetArray(array)
             if widths is None:
                 continue
-            for i in range(widths.GetNumberOfTuples()):
+            if factor is None:
+                data.GetPointData().RemoveArray(array)
+            for i in range(widths.GetNumberOfTuples() if factor is not None else 0):
                 widths.SetValue(i, widths.GetValue(i) * factor)
             writer = vtk.vtkXMLPolyDataWriter()
             writer.WriteToOutputStringOn()
@@ -434,6 +436,9 @@ def _array_times(array, factor):
 
     return corrupt
 
+
+# Not a sabotage: what a page of an older version of the library has.
+without_paint_order = _array_times("PaintOrder", None)
 
 # These act on the finished web page.
 PAGE = {
