@@ -1235,6 +1235,9 @@ class Scene:
         --------
         :class:`.Wait`, :meth:`.should_mobjects_update`
         """
+        if duration == 0:
+            # Waiting for no time does nothing, as in Manim before 0.19.
+            return
         duration = self.validate_run_time(duration, self.wait, "duration")
         self.play(
             Wait(
@@ -1259,6 +1262,8 @@ class Scene:
         --------
         :meth:`.wait`, :class:`.Wait`
         """
+        if duration == 0:
+            return
         duration = self.validate_run_time(duration, self.pause, "duration")
         self.wait(duration=duration, frozen_frame=True)
 

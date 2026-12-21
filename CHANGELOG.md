@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- `self.wait(0)` and `self.pause(0)` do nothing instead of stopping the render with an error, and `Sector` takes `outer_radius` and `inner_radius` again. Scenes written for Manim 0.18 use both.
+
 ## 0.22.0
 
 Exports can skip the video and are faster, and the web page shows outlines and point clouds as Manim draws them.

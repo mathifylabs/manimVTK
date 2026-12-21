@@ -29,11 +29,18 @@ def test_animation_run_time_shorter_than_frame_rate(manim_caplog, config):
     assert "too short for the current frame rate" in manim_caplog.text
 
 
-@pytest.mark.parametrize("duration", [0, -1])
-def test_wait_invalid_duration(duration):
+def test_wait_invalid_duration():
     test_scene = Scene()
     with pytest.raises(ValueError, match="The duration must be a positive number."):
-        test_scene.wait(duration)
+        test_scene.wait(-1)
+
+
+@pytest.mark.parametrize("duration", [0, 0.0])
+def test_waiting_for_no_time_does_nothing(duration):
+    test_scene = Scene()
+    test_scene.wait(duration)
+    test_scene.pause(duration)
+    assert test_scene.renderer.num_plays == 0
 
 
 @pytest.mark.parametrize("frozen_frame", [False, True])
@@ -43,11 +50,10 @@ def test_wait_duration_shorter_than_frame_rate(manim_caplog, frozen_frame):
     assert "too short for the current frame rate" in manim_caplog.text
 
 
-@pytest.mark.parametrize("duration", [0, -1])
-def test_pause_invalid_duration(duration):
+def test_pause_invalid_duration():
     test_scene = Scene()
     with pytest.raises(ValueError, match="The duration must be a positive number."):
-        test_scene.pause(duration)
+        test_scene.pause(-1)
 
 
 @pytest.mark.parametrize("max_time", [0, -1])

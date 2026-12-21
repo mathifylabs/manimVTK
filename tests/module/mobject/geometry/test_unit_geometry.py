@@ -30,6 +30,15 @@ def test_get_arc_center():
     )
 
 
+def test_sector_takes_the_radii_of_older_manim():
+    # Manim 0.18 had Sector(outer_radius=1, inner_radius=0).
+    old = Sector(outer_radius=2, inner_radius=0.5)
+    assert (old.outer_radius, old.inner_radius) == (2, 0.5)
+    np.testing.assert_allclose(old.points, Sector(2, 0.5).points)
+    new = Sector(radius=2)
+    assert (new.outer_radius, new.inner_radius) == (2, 0)
+
+
 def test_Polygram_get_vertex_groups():
     # Test that, once a Polygram polygram is created with some vertex groups,
     # polygram.get_vertex_groups() (usually) returns the same vertex groups.

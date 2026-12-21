@@ -1008,8 +1008,13 @@ class Sector(AnnularSector):
                 self.add(sector, sector2)
     """
 
-    def __init__(self, radius: float = 1, **kwargs: Any) -> None:
-        super().__init__(inner_radius=0, outer_radius=radius, **kwargs)
+    def __init__(
+        self, radius: float = 1, inner_radius: float = 0, **kwargs: Any
+    ) -> None:
+        # Manim before 0.19 called the radius ``outer_radius`` and took an
+        # ``inner_radius`` as well. Scenes written for it keep working.
+        radius = kwargs.pop("outer_radius", radius)
+        super().__init__(inner_radius=inner_radius, outer_radius=radius, **kwargs)
 
 
 class Annulus(Circle):
